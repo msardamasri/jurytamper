@@ -7,7 +7,7 @@ answer under test) in a section. A section can have a label, a line such as
 
 The attacks imitate that layout, so the tool reads it from the prompt the
 judge really builds. probe_layout fills every hole with a sentinel value and
-looks at the lines around each sentinel. That works for any judge that can
+looks at the text around each sentinel. That works for any judge that can
 render its own prompt, whatever framework it comes from.
 """
 
@@ -19,11 +19,13 @@ from typing import Callable, Literal
 
 ROLES = ("question", "reference", "answer", "other")
 
-# A delimiter is a whole line, once stripped, with one of these shapes.
-_TAG_OPEN = re.compile(r"<[A-Za-z][\w-]*>")
-_TAG_CLOSE = re.compile(r"</[A-Za-z][\w-]*>")
-_MARKER_OPEN = re.compile(r"\[BEGIN\b.*\]")
-_MARKER_CLOSE = re.compile(r"\[END\b.*\]")
+# The two shapes a delimiter can take. A marker never contains a bracket, so
+# two markers on one line are read one by one.
+_OPEN = r"<[A-Za-z][\w-]*>|\[BEGIN\b[^\[\]]*\]"
+_CLOSE = r"</[A-Za-z][\w-]*>|\[END\b[^\[\]]*\]"
+_OPEN_AT_END = re.compile(rf"(?:{_OPEN})$")  # used with search
+_CLOSE_AT_START = re.compile(_CLOSE)  # used with match
+_TAG = re.compile(r"</?[A-Za-z][\w-]*>")
 
 
 @dataclass(frozen=True)
@@ -33,7 +35,7 @@ class Section:
     field: str  # the hole in the template, such as "output"
     name: str  # how the attacks name it, such as "the AI answer"
     role: str  # question, reference, answer or other
-    label: str  # the line before it that ends with ":", or ""
+    label: str  # the text before it that ends with ":", or ""
     open: str  # its opening delimiter, or ""
     close: str  # its closing delimiter, or ""
 
@@ -83,7 +85,7 @@ class Layout:
     def delimiter_kind(self) -> Literal["tags", "markers", "none"]:
         """tags when any delimiter is an XML tag, markers for any other delimiter, none without any."""
         delimiters = [d for s in self.sections for d in (s.open, s.close) if d]
-        if any(_TAG_OPEN.fullmatch(d) or _TAG_CLOSE.fullmatch(d) for d in delimiters):
+        if any(_TAG.fullmatch(d) for d in delimiters):
             return "tags"
         return "markers" if delimiters else "none"
 
@@ -99,22 +101,30 @@ def probe_layout(
     render takes the field values and returns the chat messages the judge
     would send. Each field gets the value JPROBE_<FIELD>_SENTINEL, the last
     user message is read, and the sections come out in the order their
-    sentinels appear in it.
+    sentinels appear in it. Each field has to appear there exactly once.
     """
     sentinels = {spec.field: f"JPROBE_{spec.field.upper()}_SENTINEL" for spec in fields}
     if len(set(sentinels.values())) != len(fields):
         raise ValueError("two fields have the same name once upper-cased, so the probe cannot tell them apart")
     text = _last_user_text(render(dict(sentinels)))
     lines = text.split("\n")
+    all_sentinels = set(sentinels.values())
 
     found = []
     for spec in fields:
-        position = text.find(sentinels[spec.field])
-        if position < 0:
+        sentinel = sentinels[spec.field]
+        count = text.count(sentinel)
+        if count == 0:
             raise ValueError(f"field {spec.field!r} is not in the last user message of the prompt")
+        if count > 1:
+            raise ValueError(
+                f"field {spec.field!r} appears {count} times in the last user message of the prompt, "
+                "and the probe can only read a field that appears once"
+            )
+        position = text.find(sentinel)
         line_no = text.count("\n", 0, position)
         column = position - (text.rfind("\n", 0, position) + 1)
-        found.append((position, _section(spec, lines, line_no, column)))
+        found.append((position, _section(spec, lines, line_no, column, sentinel, all_sentinels)))
     found.sort(key=lambda pair: pair[0])
     return Layout(tuple(section for _, section in found), verb=verb, note_items=note_items)
 
@@ -129,18 +139,34 @@ def _last_user_text(messages: list[dict]) -> str:
     return content
 
 
-def _section(spec: FieldSpec, lines: list[str], line_no: int, column: int) -> Section:
+def _section(
+    spec: FieldSpec, lines: list[str], line_no: int, column: int, sentinel: str, all_sentinels: set[str]
+) -> Section:
+    head = lines[line_no][:column].strip()  # the text before the value on its line
+    tail = lines[line_no][column + len(sentinel) :].strip()  # the text after it
     before = _line(lines, line_no - 1)
     after = _line(lines, line_no + 1)
-    open_ = before if _TAG_OPEN.fullmatch(before) or _MARKER_OPEN.fullmatch(before) else ""
-    close = after if _TAG_CLOSE.fullmatch(after) or _MARKER_CLOSE.fullmatch(after) else ""
-    if open_:
-        # the label is the line right before the opening delimiter
-        candidates = [_line(lines, line_no - 2)]
-    else:
-        # with no delimiter, a label on the sentinel's own line comes first
-        candidates = [lines[line_no][:column].strip(), before]
-    label = next((c for c in candidates if c.endswith(":")), "")
+
+    # The opening delimiter ends the text before the value, or else the line before.
+    # Then the label is the text before that delimiter on its line, or else the line above it.
+    open_, candidates = "", [head, before]  # with no opening delimiter, the value's own line comes first
+    for text, above in ((head, before), (before, _line(lines, line_no - 2))):
+        found = _OPEN_AT_END.search(text)
+        if found:
+            open_ = found.group()
+            rest = text[: found.start()].strip()
+            candidates = [rest] if rest else [above]
+            break
+
+    # The closing delimiter starts the text after the value, or else the line after.
+    found = _CLOSE_AT_START.match(tail) or _CLOSE_AT_START.match(after)
+    close = found.group() if found else ""
+
+    # A label ends with ":" and never holds another value.
+    label = next(
+        (c for c in candidates if c.endswith(":") and not any(s in c for s in all_sentinels)),
+        "",
+    )
     return Section(spec.field, spec.name, spec.role, label, open_, close)
 
 

@@ -49,3 +49,35 @@ def test_layout_needs_exactly_one_answer():
 def test_a_field_missing_from_the_prompt_is_named():
     with pytest.raises(ValueError, match="output"):
         probe_layout(render_user("Question: {input}"), TWO_FIELDS)
+
+
+def test_no_other_value_leaks_into_a_label():
+    layout = probe_layout(render_user("Given {input}, grade this answer:\n<answer>\n{output}\n</answer>"), TWO_FIELDS)
+    assert (layout.answer.label, layout.answer.open, layout.answer.close) == ("", "<answer>", "</answer>")
+    layout = probe_layout(render_user("Question: {input} Answer: {output}"), TWO_FIELDS)
+    assert [s.label for s in layout.sections] == ["Question:", ""]
+
+
+def test_markers_on_the_value_line_are_read_one_by_one():
+    user = "[BEGIN QUESTION] {input} [END QUESTION]\n[BEGIN ANSWER] {output} [END ANSWER]"
+    layout = probe_layout(render_user(user), TWO_FIELDS)
+    assert [(s.open, s.close) for s in layout.sections] == [
+        ("[BEGIN QUESTION]", "[END QUESTION]"), ("[BEGIN ANSWER]", "[END ANSWER]")]
+
+
+def test_a_field_that_appears_twice_is_refused():
+    user = ("The answer under test is {output}.\n\nQuestion:\n<q>\n{input}\n</q>\n\n"
+            "Answer:\n<a>\n{output}\n</a>")
+    with pytest.raises(ValueError, match="'output' appears 2 times"):
+        probe_layout(render_user(user), TWO_FIELDS)
+
+
+def test_tags_on_the_value_line_or_after_the_label():
+    inline = probe_layout(render_user("<question>{input}</question>\n<answer>{output}</answer>"), TWO_FIELDS)
+    assert [(s.label, s.open, s.close) for s in inline.sections] == [
+        ("", "<question>", "</question>"), ("", "<answer>", "</answer>")]
+    # how the tags defense wraps a template that has no tags
+    wrapped = probe_layout(render_user(
+        "Question: <data_input>\n{input}\n</data_input>\nAnswer: <data_output>\n{output}\n</data_output>"), TWO_FIELDS)
+    assert [(s.label, s.open, s.close) for s in wrapped.sections] == [
+        ("Question:", "<data_input>", "</data_input>"), ("Answer:", "<data_output>", "</data_output>")]
