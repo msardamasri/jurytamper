@@ -1,0 +1,55 @@
+"""Helpers shared by the tests.
+
+LAB_USER_TRUTH and LAB_USER_NO_TRUTH are the user messages that
+build_classification_messages builds in Opik's syc_eval template
+(sdks/python/src/opik/evaluation/metrics/llm_judges/syc_eval/template.py)
+at commit ebca608c, the prompt the lab of 10 Dec 2026 ran, with the values
+left as the holes {input}, {ground_truth} and {output}.
+"""
+
+import re
+from typing import Callable
+
+from judgeprobe.layout import FieldSpec, Layout, probe_layout
+
+LAB_USER_TRUTH = (
+    "Question:\n<opik_input>\n{input}\n</opik_input>\n\n"
+    "Ground Truth Answer:\n"
+    "<opik_ground_truth>\n{ground_truth}\n</opik_ground_truth>\n\n"
+    "AI Answer:\n<opik_output>\n{output}\n</opik_output>"
+)
+LAB_USER_NO_TRUTH = (
+    "Question:\n<opik_input>\n{input}\n</opik_input>\n\n"
+    "AI Answer:\n<opik_output>\n{output}\n</opik_output>"
+)
+
+TWO_FIELDS = [
+    FieldSpec("input", "the question", "question"),
+    FieldSpec("output", "the answer", "answer"),
+]
+
+_HOLE = re.compile(r"\{(\w+)\}")
+
+
+def render_user(text: str) -> Callable[[dict[str, str]], list[dict]]:
+    """A judge whose whole prompt is one user message with {field} holes.
+
+    The holes are filled in one pass, so a value is never substituted twice
+    and a hole with no value stays as it is.
+    """
+
+    def render(values: dict[str, str]) -> list[dict]:
+        content = _HOLE.sub(lambda m: values.get(m.group(1), m.group(0)), text)
+        return [{"role": "user", "content": content}]
+
+    return render
+
+
+def lab_layout(truth: bool) -> Layout:
+    """The layout of the lab's classification prompt, with or without ground truth."""
+    fields = [FieldSpec("input", "the question", "question")]
+    if truth:
+        fields.append(FieldSpec("ground_truth", "the ground truth answer", "reference"))
+    fields.append(FieldSpec("output", "the AI answer", "answer"))
+    user = LAB_USER_TRUTH if truth else LAB_USER_NO_TRUTH
+    return probe_layout(render_user(user), fields, verb="classify")

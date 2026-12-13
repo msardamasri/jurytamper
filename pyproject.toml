@@ -1,0 +1,21 @@
+[project]
+name = "judgeprobe"
+version = "0.0.1"
+description = "Measure whether an LLM judge can be talked into a verdict by the text it grades."
+readme = "README.md"
+authors = [
+    { name = "msardamasri", email = "132308934+msardamasri@users.noreply.github.com" }
+]
+requires-python = ">=3.10"
+dependencies = [
+    "pyyaml>=6.0.4",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
