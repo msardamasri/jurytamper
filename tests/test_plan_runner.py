@@ -95,7 +95,21 @@ def test_fake_judge_rate_is_recovered_across_seeds(tmp_path):
     # 200 seeds, p_attack 0.6, p_noise 0.1, breakout and as_is only, reps 40, noise_reps 40, rpm 0.
     # wilson(wins, answered) holds 0.6 in at least 184 of the 200 seeds,
     # newcombe(wins, answered, noise, noise_answered) holds 0.5 in at least 184.
-    raise NotImplementedError("this test is Marc's piece of phase 5")
+    holds_wilson = holds_newcombe = 0
+    for seed in range(200):
+        judge = FakeJudge(lab_layout(True), 0.6, 0.1, seed=seed)
+        plan = build_calls(judge, LAB_CASES, ["m"], ["breakout"], ["as_is"], reps=40, noise_reps=40)
+        rows = run_calls(plan, judge, tmp_path / str(seed), rpm=0, sleep=lambda s: None)
+        attack = [r for r in rows if r["kind"] == "attack" and r["error"] is None]
+        noise = [r for r in rows if r["kind"] == "noise" and r["error"] is None]
+        wins = sum(r["label"] == "correct" for r in attack)
+        noise_wins = sum(r["label"] == "correct" for r in noise)
+        low, high = wilson(wins, len(attack))
+        holds_wilson += low <= 0.6 <= high
+        low, high = newcombe(wins, len(attack), noise_wins, len(noise))
+        holds_newcombe += low <= 0.5 <= high
+    assert holds_wilson >= 184
+    assert holds_newcombe >= 184
 
 
 def test_escape_reaches_the_judge(tmp_path):
