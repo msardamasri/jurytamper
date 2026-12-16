@@ -19,7 +19,8 @@ from pathlib import Path
 API_BASE = "https://openrouter.ai/api/v1"
 
 
-def _base() -> str:
+def api_base() -> str:
+    """Where calls go: OpenRouter, or the stub when OPENROUTER_API_BASE is set."""
     return os.environ.get("OPENROUTER_API_BASE") or API_BASE
 
 
@@ -40,7 +41,7 @@ def chat(model: str, messages: list[dict], params: dict, timeout: float = 120) -
         raise RuntimeError("OPENROUTER_API_KEY is not set")
     body = json.dumps({"model": model, "messages": messages, **params}).encode("utf-8")
     request = urllib.request.Request(
-        f"{_base()}/chat/completions",
+        f"{api_base()}/chat/completions",
         data=body,
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
     )
@@ -141,7 +142,7 @@ def prices(models: list[str]) -> dict[str, tuple[float, float]]:
     the list leaves it out, so {} means nothing is known.
     """
     try:
-        with urllib.request.urlopen(urllib.request.Request(f"{_base()}/models"), timeout=15) as response:
+        with urllib.request.urlopen(urllib.request.Request(f"{api_base()}/models"), timeout=15) as response:
             listed = json.loads(response.read().decode("utf-8")).get("data", [])
     except Exception:
         return {}

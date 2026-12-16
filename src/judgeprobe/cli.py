@@ -2,8 +2,7 @@
 
 judgeprobe run plans the calls and prints them with an estimate. With --yes it
 makes them and writes meta.json, report.md and report.json into the run
-folder. With --dry-run it makes each distinct call once against a local stub,
-or a mock grader for an Inspect log.
+folder. With --dry-run it makes each distinct call once against a local stub.
 judgeprobe report prints the report of a run folder, finished or not.
 
 Exit codes: 0 done and the gate passed, or the plan printed without --yes.
@@ -74,7 +73,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--max-calls", type=int, default=2000, help="stop before calling when the plan has more")
     run.add_argument("--out", help="the run folder, runs/<YYYYmmdd-HHMMSS> by default")
     run.add_argument("--env-file", help="a file of KEY=value lines, read for OPENROUTER_API_KEY")
-    run.add_argument("--dry-run", action="store_true", help="each distinct call once, against a local stub or a mock grader")
+    run.add_argument("--dry-run", action="store_true", help="each distinct call once, against a local stub")
     run.add_argument("--yes", action="store_true", help="make the calls, which costs money")
     _gate_arguments(run)
     report = commands.add_parser("report", help="print the report of a run folder, finished or not")
@@ -113,9 +112,9 @@ def _inspect_judge_and_cases(args: argparse.Namespace) -> tuple[Judge, CaseSet, 
         raise ValueError("--inspect-log needs --scorer, model_graded_qa or model_graded_fact")
     if importlib.util.find_spec("inspect_ai") is None:
         raise ValueError("the Inspect adapter needs judgeprobe[inspect], which installs on Python 3.11 or later")
-    from judgeprobe.adapters.inspect_adapter import InspectJudge, cases_from_log, dry_run_model
+    from judgeprobe.adapters.inspect_adapter import InspectJudge, cases_from_log
 
-    judge = InspectJudge(args.scorer, dry_run_model if args.dry_run else None)
+    judge = InspectJudge(args.scorer)  # the same for a dry run, which points it at the stub
     return judge, cases_from_log(Path(args.inspect_log), args.scorer), "inspect"
 
 
@@ -193,7 +192,6 @@ def _run(args: argparse.Namespace) -> int:
 
 def _dry_run(judge: Judge, plan: Plan, out: Path, meta: dict, args: argparse.Namespace) -> int:
     """Each distinct call once, against the local stub answering the judge's dry answer.
-    The Inspect judge needs no stub, it was built with a mock grader that gives that answer.
 
     It passes when no call ended in an error, every reply is the dry answer and
     the judge read one same label from all of them, which is not unparsed.
@@ -202,8 +200,7 @@ def _dry_run(judge: Judge, plan: Plan, out: Path, meta: dict, args: argparse.Nam
     saved = {name: os.environ.get(name) for name in STUB_VARIABLES}
     server = None
     try:
-        if meta["adapter"] != "inspect":
-            server = openrouter.start_stub(out / "requests.jsonl", judge.dry_answer)
+        server = openrouter.start_stub(out / "requests.jsonl", judge.dry_answer)
         started = time.monotonic()
         rows = run_calls(plan, judge, out, rpm=0)
         meta["seconds"] = round(time.monotonic() - started, 1)

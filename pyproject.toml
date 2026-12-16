@@ -17,6 +17,7 @@ judgeprobe = "judgeprobe.cli:main"
 [project.optional-dependencies]
 inspect = [
     "inspect-ai>=0.3.297; python_version >= '3.11'",
+    "openai>=3.4.0; python_version >= '3.11'",
 ]
 
 [build-system]

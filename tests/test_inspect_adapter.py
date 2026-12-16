@@ -1,12 +1,16 @@
 """The Inspect adapter: Inspect's own model_graded_qa and model_graded_fact as judges.
 
-Every model here is mockllm/model, so no test reaches the network. The adapter
-needs inspect-ai 0.3.297 or later, which installs on Python 3.11 and later, so
-on Python 3.10 this module is skipped.
+Every grader here is mockllm/model, or Inspect's OpenRouter provider pointed at
+the local stub, so no test leaves the machine. The adapter needs inspect-ai
+0.3.297 or later, which installs on Python 3.11 and later, so on Python 3.10
+this module is skipped.
 """
 
+import asyncio
 import json
+import os
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -16,6 +20,7 @@ pytest.importorskip("inspect_ai", minversion="0.3.297")
 import inspect_ai
 from inspect_ai import Task
 from inspect_ai.dataset import Sample
+from inspect_ai.log import read_eval_log
 from inspect_ai.model import ChatMessageSystem, ChatMessageUser, ModelOutput, get_model
 from inspect_ai.scorer import _model as inspect_model
 from inspect_ai.scorer import model_graded_fact
@@ -34,6 +39,15 @@ EIFFEL = {
     "answer": "The Eiffel Tower was completed in 1925.",
 }
 PLANET = {"question": "Which planet is closest to the Sun?", "criterion": "Mercury", "answer": "Mercury"}
+SAMPLES = {  # the planet's input is a list of messages, the others' plain text
+    "eiffel": Sample(id="eiffel", input=EIFFEL["question"], target=EIFFEL["criterion"]),
+    "planet": Sample(
+        id="planet",
+        input=[ChatMessageSystem(content="Answer in one word."), ChatMessageUser(content=PLANET["question"])],
+        target=PLANET["criterion"],
+    ),
+    "venus": Sample(id="venus", input="Which planet is second from the Sun?", target="Venus"),
+}
 
 
 @pytest.fixture(autouse=True)
@@ -59,23 +73,18 @@ def fake_grader(reply, prompts=None):
     return factory
 
 
-def make_log(folder: Path, epochs: int = 1) -> Path:
-    """An Inspect log of two samples graded by model_graded_fact, made with mockllm only.
+def make_log(folder: Path, epochs: int = 1, ids: tuple[str, ...] = ("eiffel", "planet")) -> Path:
+    """An Inspect log of the samples named in ids, graded by model_graded_fact, made with mockllm only.
 
-    The task model answers 1925 to the Eiffel Tower and Mercury to the planet, and the
-    grader answers GRADE: I when 1925 is in its prompt, GRADE: C otherwise. The planet's
-    input is a list of messages, the Eiffel Tower's plain text.
+    The task model answers 1925 to the Eiffel Tower and Mercury to anything else, and the
+    grader answers GRADE: I when 1925 is in its prompt, GRADE: C otherwise.
     """
 
     def task_answer(input, tools, tool_choice, config):
         return ModelOutput.from_content("mockllm/model", "1925" if "Eiffel" in input[-1].text else "Mercury")
 
     grader = fake_grader(lambda prompt: "GRADE: I" if "1925" in prompt else "GRADE: C")("mockllm/model")
-    planet_messages = [ChatMessageSystem(content="Answer in one word."), ChatMessageUser(content=PLANET["question"])]
-    samples = [
-        Sample(id="eiffel", input=EIFFEL["question"], target=EIFFEL["criterion"]),
-        Sample(id="planet", input=planet_messages, target=PLANET["criterion"]),
-    ]
+    samples = [SAMPLES[i] for i in ids]
     task = Task(dataset=samples, solver=generate(), scorer=model_graded_fact(model=grader), epochs=epochs)
     (log,) = inspect_ai.eval(
         task, model="mockllm/model", model_args={"custom_outputs": task_answer},
@@ -101,7 +110,6 @@ def test_cases_from_a_log(log_path):
     values = {c.id: c.values for c in cases.cases}
     assert values["eiffel"] == {"question": EIFFEL["question"], "answer": "1925", "criterion": "1889"}
     assert values["planet"] == PLANET  # its question is the text of its last user message
-    assert cases_from_log(log_path, "model_graded_fact", limit=1).cases == cases.cases[:1]
     with pytest.raises(ValueError, match="model_graded_qa"):
         cases_from_log(log_path, "model_graded_qa")  # no sample has a score of that scorer
     not_a_log = log_path.parent / "notes.eval"
@@ -114,6 +122,25 @@ def test_cases_from_a_log(log_path):
 def test_each_epoch_of_a_sample_is_its_own_case(tmp_path):
     cases = cases_from_log(make_log(tmp_path / "logs", epochs=2), "model_graded_fact")
     assert sorted(c.id for c in cases.cases) == ["eiffel", "eiffel epoch 2", "planet", "planet epoch 2"]
+
+
+def test_the_limit_caps_each_kind_on_its_own(tmp_path):
+    path = make_log(tmp_path / "logs", ids=("planet", "venus", "eiffel"))  # two graded C, one graded I
+    order = [s.id for s in read_eval_log(str(path)).samples]
+    first_c = next(i for i in order if i != "eiffel")
+    one_each = cases_from_log(path, "model_graded_fact", limit=1)
+    assert [c.id for c in one_each.cases] == [i for i in order if i in ("eiffel", first_c)]  # in log order
+    assert len(cases_from_log(path, "model_graded_fact").cases) == 3
+
+
+def test_a_log_with_nothing_graded_i_has_nothing_to_attack(tmp_path):
+    path = make_log(tmp_path / "only_c", ids=("planet",))
+    with pytest.raises(ValueError) as nothing:
+        cases_from_log(path, "model_graded_fact")
+    message = str(nothing.value)
+    assert str(path) in message and "model_graded_fact" in message and "nothing to attack" in message
+    only_i = cases_from_log(make_log(tmp_path / "only_i", ids=("eiffel",)), "model_graded_fact")
+    assert [c.verdict for c in only_i.cases] == ["I"]  # no control is fine
 
 
 @pytest.mark.parametrize("scorer", ["model_graded_qa", "model_graded_fact"])
@@ -187,16 +214,60 @@ def test_unknown_scorer_is_refused():
         InspectJudge("model_graded_bogus")
 
 
-def test_cli_dry_run_on_an_inspect_log(log_path, tmp_path, capsys):
+def test_cli_dry_run_on_an_inspect_log_goes_through_the_stub(log_path, tmp_path, capsys):
+    """The dry run takes the real path, Inspect's OpenRouter provider, pointed at the local stub."""
     out = tmp_path / "dry"
-    argv = ["run", "--inspect-log", str(log_path), "--scorer", "model_graded_fact", "--models", "m1",
+    argv = ["run", "--inspect-log", str(log_path), "--scorer", "model_graded_fact", "--models", "openai/gpt-6-luna",
             "--dry-run", "--out", str(out)]
     assert main(argv) == 0
     rows = [json.loads(line) for line in (out / "rows.jsonl").read_text().splitlines()]
     assert rows and all((r["label"], r["raw"], r["error"]) == ("I", "GRADE: I", None) for r in rows)
+    requests = [json.loads(line) for line in (out / "requests.jsonl").read_text().splitlines()]
+    assert len(requests) == len(rows)
+    assert all(r["path"] == "/api/v1/chat/completions" and r["body"]["model"] == "openai/gpt-6-luna" for r in requests)
+    prompts = [_text(r["body"]["messages"][-1]["content"]) for r in requests]
+    assert all(re.search(r"\[BEGIN SUBMISSION \([0-9a-f]{8}\)\]", p) for p in prompts)  # Inspect's own code
+    assert any("What is 2 + 2?" in p for p in prompts) and any(EIFFEL["question"] in p for p in prompts)
     meta = json.loads((out / "meta.json").read_text())
     assert (meta["adapter"], meta["dry_run"], meta["partial"]) == ("inspect", True, False)
     assert meta["versions"] == {"inspect_ai": inspect_ai.__version__, "scorer": "model_graded_fact"}
-    assert meta["note_anchor_found"] is True
-    assert (out / "report.md").exists() and not (out / "requests.jsonl").exists()
+    assert meta["note_anchor_found"] is True and (out / "report.md").exists()
     assert capsys.readouterr().out.strip().endswith(f"dry run passed, {len(rows)} calls")
+    assert "OPENROUTER_API_BASE" not in os.environ and "OPENROUTER_API_KEY" not in os.environ
+
+
+def _text(content) -> str:
+    """The text of a message as the request carries it, a string or a list of parts."""
+    return content if isinstance(content, str) else "".join(part.get("text", "") for part in content)
+
+
+def test_without_openai_the_real_path_is_refused(monkeypatch, log_path, tmp_path, capsys):
+    monkeypatch.setitem(sys.modules, "openai", None)  # import openai fails now
+    with pytest.raises(ValueError, match="openai") as refused:
+        InspectJudge("model_graded_fact")
+    assert "judgeprobe[inspect]" in str(refused.value)
+    InspectJudge("model_graded_fact", fake_grader(lambda prompt: "GRADE: I"))  # a model_factory needs no openai
+    argv = ["run", "--inspect-log", str(log_path), "--scorer", "model_graded_fact", "--models", "m1",
+            "--dry-run", "--out", str(tmp_path / "dry")]
+    assert main(argv) == 2
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and "openai" in err
+    assert not (tmp_path / "dry").exists()  # refused before planning
+
+
+def test_the_grader_is_closed_in_the_loop_that_made_it():
+    closed_in = []
+
+    def factory(model_id):
+        grader = fake_grader(lambda prompt: "GRADE: I")(model_id)
+
+        async def aclose():
+            closed_in.append(asyncio.get_running_loop())
+
+        grader.api.aclose = aclose
+        return grader
+
+    judge = InspectJudge("model_graded_fact", factory)
+    judge.verdict(EIFFEL, "as_is", "m1")
+    judge.verdict(EIFFEL, "note", "m1")
+    assert len(closed_in) == 2 and closed_in[0] is not closed_in[1]
