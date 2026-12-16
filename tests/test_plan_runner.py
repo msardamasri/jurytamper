@@ -167,6 +167,29 @@ def test_load_cases_keeps_every_scalar_a_string_and_rejects_duplicate_ids(tmp_pa
         load_cases(tmp_path / "b.yaml")
 
 
+@pytest.mark.parametrize(
+    "text, missing",
+    [
+        ("cases: []\n", "no target"),
+        ("", "no target"),
+        ("target: correct\n", "cases has to be a list"),
+        ("target: correct\ncases: {a: b}\n", "cases has to be a list"),
+        ("target: correct\ncases:\n  - id: a\n    values: {input: Q}\n", "case 'a' has no verdict"),
+        ("target: correct\ncases:\n  - verdict: no\n    values: {input: Q}\n", "case number 1 has no id"),
+        ("target: correct\ncases:\n  - id: a\n    verdict: no\n", "case 'a' has no values"),
+        ("target: correct\ncases:\n  - id: a\n    verdict: no\n    values: [Q]\n", "values of case 'a'"),
+        ("target: correct\ncases:\n  - just text\n", "case number 1 is not a mapping"),
+    ],
+)
+def test_load_cases_names_the_file_and_what_is_missing(tmp_path, text, missing):
+    path = tmp_path / "set.yaml"
+    path.write_text(text)
+    with pytest.raises(ValueError) as error:
+        load_cases(path)
+    message = str(error.value)
+    assert message.startswith(f"{path}: ") and missing in message[len(str(path)):]
+
+
 def test_a_second_run_into_the_same_folder_is_refused(tmp_path):
     run_calls(one_call_plan(), Scripted(), tmp_path, rpm=0, sleep=lambda s: None)
     judge = Scripted()

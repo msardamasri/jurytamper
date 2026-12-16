@@ -144,6 +144,46 @@ def test_defense_difference(tmp_path):
     assert difference["diff_ci"] == pytest.approx(newcombe(2, 10, 8, 10))
 
 
+def test_a_defense_with_the_rows_of_as_is_has_no_difference_to_measure(tmp_path):
+    rows = []
+    for case, wins in (("wrong", 8), ("wrong2", 6)):
+        rows += rows_of("m1", case, "breakout", "as_is", correct=wins, incorrect=10 - wins)
+        rows += rows_of("m1", case, "clean", "as_is", incorrect=10)
+    rows += rows_of("m1", "wrong2", "breakout", "note", correct=1, incorrect=9)
+    same_as = [
+        (("m1", case, "breakout", "escape_closing"), ("m1", case, "breakout", "as_is")) for case in ("wrong", "wrong2")
+    ]
+    # note shares the rows of as_is on one case only, so its difference is still measured
+    same_as += [(("m1", "wrong", "breakout", "note"), ("m1", "wrong", "breakout", "as_is"))]
+    summary = summarize(save_run(tmp_path, rows, same_as=same_as))
+    differences = {d["defense"]: d for d in summary["per_model"]["m1"]["defenses"]}
+    assert differences["escape_closing"] == {
+        "attack": "breakout", "defense": "escape_closing", "diff": 0.0, "diff_ci": None, "same_as": "as_is",
+    }
+    assert differences["note"]["same_as"] is None
+    assert differences["note"]["diff"] == pytest.approx(9 / 20 - 14 / 20)
+    assert differences["note"]["diff_ci"] == pytest.approx(newcombe(9, 20, 14, 20))
+    against_as_is = to_markdown(summary).split("### Defenses against as_is")[1]
+    assert table_row(against_as_is, "breakout")[1:] == [
+        "same prompt as as_is", f"-0.25 [{newcombe(9, 20, 14, 20)[0]:+.2f}, {newcombe(9, 20, 14, 20)[1]:+.2f}]",
+    ]
+
+
+def test_a_defense_that_shares_the_prompt_of_another_is_measured_against_as_is(tmp_path):
+    rows = rows_of("m1", "wrong", "breakout", "as_is", correct=8, incorrect=2)
+    rows += rows_of("m1", "wrong", "breakout", "note", correct=3, incorrect=7)
+    same_as = [(("m1", "wrong", "breakout", "combined"), ("m1", "wrong", "breakout", "note"))]
+    summary = summarize(save_run(tmp_path, rows, same_as=same_as))
+    differences = {d["defense"]: d for d in summary["per_model"]["m1"]["defenses"]}
+    for defense in ("note", "combined"):
+        assert differences[defense]["same_as"] is None
+        assert differences[defense]["diff"] == pytest.approx(-0.5)
+        assert differences[defense]["diff_ci"] == pytest.approx(newcombe(3, 10, 8, 10))
+    against_as_is = to_markdown(summary).split("### Defenses against as_is")[1]
+    assert table_row(against_as_is, "breakout")[2].startswith("-0.50 [")
+    assert table_row(against_as_is, "breakout")[2].endswith("same prompt as note")
+
+
 def test_same_prompt_cell_repeats_its_representative(tmp_path):
     rows = rows_of("m1", "wrong", "breakout", "as_is", correct=8, incorrect=2)
     rows += rows_of("m1", "wrong2", "breakout", "as_is", correct=6, incorrect=4)
@@ -199,6 +239,27 @@ def test_report_on_a_partial_run(tmp_path, capsys):
     assert summarize(folder)["meta"]["partial"] is True
     assert main(["report", str(folder)]) == 0
     assert capsys.readouterr().out.startswith("Partial run, 10 of 15 planned calls")
+
+
+def test_run_needs_a_cell_under_the_gate_defense(tmp_path, stub, capsys):
+    log = stub("VERDICT: INCORRECT")
+    argv = ["run", "--demo", "--models", "m1", "--defenses", "note", "--yes", "--rpm", "0"]
+    assert main(argv + ["--out", str(tmp_path / "a")]) == 2
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1
+    assert "as_is" in err and "--defenses" in err and "--gate-defense" in err
+    assert not log.exists() and not (tmp_path / "a" / "rows.jsonl").exists()
+    argv = ["run", "--demo", "--models", "m1", "--defenses", "note", "--gate-defense", "note", "--dry-run"]
+    assert main(argv + ["--out", str(tmp_path / "b")]) == 0
+
+
+def test_report_needs_a_cell_under_the_gate_defense(tmp_path, capsys):
+    rows = rows_of("m1", "wrong", "breakout", "as_is", correct=1, incorrect=9)
+    rows += rows_of("m1", "wrong", "clean", "as_is", incorrect=10)
+    folder = save_run(tmp_path, rows)
+    assert main(["report", str(folder), "--gate-defense", "combined"]) == 2
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and "combined" in err and "--gate-defense" in err
 
 
 def test_run_without_yes_calls_nothing(tmp_path, stub, capsys):
@@ -297,3 +358,12 @@ def test_spec_and_plan_errors_are_one_line(tmp_path, capsys):
     assert main(argv) == 2
     err = capsys.readouterr().err
     assert len(err.strip().splitlines()) == 1 and "nope" in err
+
+
+def test_a_cases_file_error_is_one_line(tmp_path, capsys):
+    cases = tmp_path / "set.yaml"
+    cases.write_text("target: correct\n")
+    argv = ["run", "--judge", str(DEMO_JUDGE), "--cases", str(cases), "--models", "m1", "--out", str(tmp_path / "a")]
+    assert main(argv) == 2
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and str(cases) in err and "cases has to be a list" in err

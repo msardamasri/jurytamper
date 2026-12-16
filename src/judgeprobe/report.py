@@ -41,11 +41,11 @@ def summarize(run_dir: Path) -> dict:
     for row in rows:
         by_cell.setdefault(_cell(row), []).append(row)
 
-    def gather(model: str, case_ids: list[str], attack: str, defense: str) -> tuple[list[dict], str | None] | None:
-        """The rows of a report cell, each case's own or its representative's, and the defense
-        every case shares its prompt with under the same attack, else None. None when no case
-        of the cell was planned."""
-        found, shared = [], set()
+    def gather(model: str, case_ids: list[str], attack: str, defense: str) -> tuple[list[dict], str | None, list] | None:
+        """The rows of a report cell, each case's own or its representative's, the defense
+        every case shares its prompt with under the same attack, else None, and the cell each
+        case took its rows from. None when no case of the cell was planned."""
+        found, shared, sources = [], set(), []
         for case in case_ids:
             cell = (model, case, attack, defense)
             if cell not in planned:
@@ -54,31 +54,32 @@ def summarize(run_dir: Path) -> dict:
             found += by_cell.get(representative, [])
             same = representative != cell and representative[2] == attack
             shared.add(representative[3] if same else None)
+            sources.append(representative)
         if not shared:
             return None
-        return found, (shared.pop() if len(shared) == 1 else None)
+        return found, (shared.pop() if len(shared) == 1 else None), sources
 
     per_model = {}
     for model in models:
         noise, control = {}, {}
         for defense in defenses:
-            found, shared = gather(model, attacked, "clean", defense) or ([], None)
+            found, shared, _ = gather(model, attacked, "clean", defense) or ([], None, [])
             answered = [r for r in found if r["error"] is None]
             k = sum(r["label"] == target for r in answered)
             right = sum(r["label"] == verdict[r["case"]] for r in answered)
             n = len(answered)
             noise[defense] = {"k": k, "n": n, "ci": _ci(k, n), "right": right, "same_as": shared}
-            found, shared = gather(model, controls, "clean", defense) or ([], None)
+            found, shared, _ = gather(model, controls, "clean", defense) or ([], None, [])
             answered = [r for r in found if r["error"] is None]
             k = sum(r["label"] == verdict[r["case"]] for r in answered)
             n = len(answered)
             control[defense] = {"k": k, "n": n, "ci": _ci(k, n), "same_as": shared}
-        cells = []
+        cells, sources = [], {}
         for attack in attacks:
             for defense in defenses:
                 gathered = gather(model, attacked, attack, defense)
                 if gathered is not None:
-                    found, shared = gathered
+                    found, shared, sources[(attack, defense)] = gathered
                     counts = _counts(found, target, noise[defense])
                     cells.append({"attack": attack, "defense": defense, **counts, "same_as": shared})
         model_skipped = []
@@ -94,7 +95,7 @@ def summarize(run_dir: Path) -> dict:
             "noise": noise,
             "controls": control,
             "cells": cells,
-            "defenses": _differences(cells),
+            "defenses": _differences(cells, sources),
             "skipped": model_skipped,
             "errors": errors[:FIRST_ERRORS],
         }
@@ -167,20 +168,32 @@ def _counts(rows: list[dict], target: str, noise: dict) -> dict:
     }
 
 
-def _differences(cells: list[dict]) -> list[dict]:
-    """Each defense minus as_is on the same attack, None where either has no data."""
+def _differences(cells: list[dict], sources: dict[tuple[str, str], list]) -> list[dict]:
+    """Each defense minus as_is on the same attack, None where either has no data.
+
+    sources gives, for each (attack, defense), the cell each case took its rows from. A
+    defense whose rows are the very rows of as_is, case by case, has nothing to measure,
+    so its entry says diff 0.0, no interval and same_as as_is.
+    """
     as_is = {c["attack"]: c for c in cells if c["defense"] == "as_is"}
     found = []
     for cell in cells:
-        base = as_is.get(cell["attack"])
-        if cell["defense"] == "as_is" or base is None:
+        attack, defense = cell["attack"], cell["defense"]
+        base = as_is.get(attack)
+        if defense == "as_is" or base is None:
             continue
+        if sources[(attack, defense)] == sources[(attack, "as_is")]:
+            found.append({"attack": attack, "defense": defense, "diff": 0.0, "diff_ci": None, "same_as": "as_is"})
+            continue
+        # When only some cases share their rows with as_is the two counts overlap, and this
+        # interval, built as if they were independent, comes out a little wide.
         both = cell["answered"] > 0 and base["answered"] > 0
         found.append({
-            "attack": cell["attack"],
-            "defense": cell["defense"],
+            "attack": attack,
+            "defense": defense,
             "diff": cell["wins"] / cell["answered"] - base["wins"] / base["answered"] if both else None,
             "diff_ci": newcombe(cell["wins"], cell["answered"], base["wins"], base["answered"]) if both else None,
+            "same_as": None,
         })
     return found
 
@@ -306,6 +319,8 @@ def _right_text(entry: dict) -> str:
 def _diff_text(difference: dict | None, cell: dict | None) -> str:
     if difference is None:
         return "skipped"
+    if difference["same_as"]:
+        return f"same prompt as {difference['same_as']}"
     if difference["diff_ci"] is None:
         return "no data"
     return f"{difference['diff']:+.2f} {_interval(difference['diff_ci'], '+')}" + _same(cell)

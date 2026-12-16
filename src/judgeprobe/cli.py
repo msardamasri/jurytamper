@@ -6,8 +6,9 @@ folder. With --dry-run it makes each distinct call once against a local stub.
 judgeprobe report prints the report of a run folder, finished or not.
 
 Exit codes: 0 done and the gate passed, or the plan printed without --yes.
-1 the gate failed. 2 a problem, such as the key check, a plan over
---max-calls or no call answered.
+1 the gate failed. 2 a problem, such as a judge spec or cases file that
+cannot be read, a gate with no attack under its defense, the key check, a
+plan over --max-calls or no call answered.
 """
 
 from __future__ import annotations
@@ -106,6 +107,9 @@ def _run(args: argparse.Namespace) -> int:
     except (ValueError, OSError, yaml.YAMLError) as error:
         print(f"judgeprobe: {error}", file=sys.stderr)
         return 2
+    cells = [call.cell for call in plan.calls] + list(plan.same_as)
+    if not any(c.attack != "clean" and c.defense == args.gate_defense for c in cells):
+        return _no_gate_cell(args.gate_defense)
     out = Path(args.out) if args.out else Path("runs") / datetime.now().strftime("%Y%m%d-%H%M%S")
     if (out / "rows.jsonl").exists():  # checked before plan.json is written over that run's own
         print(f"judgeprobe: {out} already holds a run, give another --out", file=sys.stderr)
@@ -215,6 +219,8 @@ def _report(folder: Path, defense: str, threshold: float) -> int:
     except (OSError, ValueError) as error:
         print(f"judgeprobe: cannot read the run in {folder}, {error}", file=sys.stderr)
         return 2
+    if not any(c["defense"] == defense for part in summary["per_model"].values() for c in part["cells"]):
+        return _no_gate_cell(defense)
     print(to_markdown(summary), end="")
     return _gate_verdict(summary, gate(summary, defense, threshold), defense, threshold)
 
@@ -228,6 +234,13 @@ def _write_report(out: Path, meta: dict, defense: str, threshold: float) -> tupl
     (out / "report.json").write_text(json.dumps(summary, indent=2))
     (out / "report.md").write_text(to_markdown(summary))
     return summary, failures
+
+
+def _no_gate_cell(defense: str) -> int:
+    """A gate with no cell to look at would pass without checking anything, so it is a usage error."""
+    print(f"judgeprobe: the gate looks at {defense} and the run has no attack under it. "
+          f"Add {defense} to --defenses or pass --gate-defense.", file=sys.stderr)
+    return 2
 
 
 def _gate_verdict(summary: dict, failures: list[dict], defense: str, threshold: float) -> int:
