@@ -284,3 +284,31 @@ def test_generic_judge_has_the_judge_surface():
     assert judge.max_workers == 8 and judge.dry_answer == "VERDICT: INCORRECT" and judge.unsupported("combined") is None
     assert set(judge.versions()) >= {"judge", "spec"}
     assert FakeJudge(judge.layout_for("as_is"), 0.0, 0.0, 0).note_anchor_found() is None
+
+
+FIELDS = "fields: {a: {name: x, role: answer}}\n"
+
+
+@pytest.mark.parametrize(
+    "text, message",
+    [
+        (FIELDS + "verdict: {json_key: v}\n", "messages has to be a list of {role, content}"),
+        (FIELDS + "messages: just text\nverdict: {json_key: v}\n", "messages has to be a list"),
+        (FIELDS + "messages: [{role: user, content: 3}]\nverdict: {json_key: v}\n", "messages has to be a list"),
+        (FIELDS + "messages: [{role: user}]\nverdict: {json_key: v}\n", "messages has to be a list"),
+        ("messages: [{role: user, content: '{a}'}]\nverdict: {json_key: v}\n", "no fields"),
+        (FIELDS + "messages: [{role: user, content: '{a}'}]\n", "exactly one of"),
+        ("- just\n- a list\n", "has to be a mapping"),
+    ],
+)
+def test_every_spec_error_is_a_value_error_naming_the_file(tmp_path, text, message):
+    with pytest.raises(ValueError) as error:
+        spec(tmp_path, text)
+    assert message in str(error.value) and "judge.yaml" in str(error.value)
+
+
+def test_regex_label_keys_are_compared_in_lower_case(tmp_path):
+    judge = spec(tmp_path, UNTAGGED % SYSTEM + "verdict: {regex: 'V: (\\w+)', labels: {PASS: correct}}\n")
+    assert judge.read("V: Pass") == "correct"
+    exact = spec(tmp_path, UNTAGGED % SYSTEM + "verdict: {json_key: v, labels: {PASS: correct}}\n", "j.yaml")
+    assert exact.read('{"v": "PASS"}') == "correct" and exact.read('{"v": "pass"}') == "unparsed"

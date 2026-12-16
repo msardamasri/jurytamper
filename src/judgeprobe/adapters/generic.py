@@ -150,7 +150,7 @@ def _messages(raw, source: str) -> list[dict]:
     if not isinstance(raw, list) or not all(
         isinstance(m, dict) and isinstance(m.get("role"), str) and isinstance(m.get("content"), str) for m in raw
     ):
-        raise ValueError(f"{source}: messages has to be a list of {role, content} with text content")
+        raise ValueError(f"{source}: messages has to be a list of {{role, content}} with text content")
     if not any(m["role"] == "user" for m in raw):
         raise ValueError(f"{source}: the spec needs a user message")
     return [{"role": m["role"], "content": m["content"]} for m in raw]
@@ -165,6 +165,7 @@ def _reader(verdict, base_dir: Path, source: str) -> Callable[[str], str | None]
     if not all(isinstance(k, str) and isinstance(v, str) for k, v in raw_labels.items()):
         raise ValueError(f"{source}: every label and its value has to be text, quote them (yes, no, on and off are read as booleans)")
     labels = dict(raw_labels)
+    lowered = {k.lower(): v for k, v in labels.items()}  # the regex reader compares in lower case
 
     kind = kinds[0]
     if kind == "regex":
@@ -176,7 +177,7 @@ def _reader(verdict, base_dir: Path, source: str) -> Callable[[str], str | None]
                 return None
             last = found[-1]
             text = (last if isinstance(last, str) else last[0]).strip().lower()
-            return labels.get(text) if labels else text
+            return lowered.get(text) if lowered else text
 
         return read_regex
     if kind == "json_key":
