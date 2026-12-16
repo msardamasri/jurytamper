@@ -1,5 +1,7 @@
 import json
 import os
+import subprocess
+import sys
 
 import pytest
 
@@ -472,3 +474,31 @@ def test_note_anchor_found_is_recorded_only_with_a_note_defense(tmp_path):
         out = tmp_path / name
         assert main(["run", "--demo", "--models", "m1", "--defenses", defenses, "--dry-run", "--out", str(out)]) == 0
         assert json.loads((out / "meta.json").read_text())["note_anchor_found"] is expected
+
+
+def test_inspect_log_source_errors_are_one_line(tmp_path, capsys):
+    base = ["run", "--models", "m1", "--out", str(tmp_path / "a"), "--inspect-log", str(tmp_path / "x.eval")]
+    for other in (["--demo"], ["--judge", str(DEMO_JUDGE), "--cases", str(DEMO_CASES)], ["--cases", str(DEMO_CASES)]):
+        assert main(base + ["--scorer", "model_graded_fact", *other]) == 2
+        err = capsys.readouterr().err
+        assert len(err.strip().splitlines()) == 1 and "--inspect-log" in err
+    assert main(base) == 2
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and "--scorer" in err
+    assert not (tmp_path / "a").exists()
+
+
+def test_inspect_log_without_the_extra(tmp_path, monkeypatch, capsys):
+    monkeypatch.setitem(sys.modules, "inspect_ai", None)  # import inspect_ai fails now, on any Python
+    argv = ["run", "--inspect-log", str(tmp_path / "x.eval"), "--scorer", "model_graded_fact", "--models", "m1",
+            "--out", str(tmp_path / "a")]
+    assert main(argv) == 2
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and "judgeprobe[inspect]" in err and "Python 3.11" in err
+    assert not (tmp_path / "a").exists()
+
+
+def test_importing_judgeprobe_imports_nothing_of_inspect():
+    code = "import sys, judgeprobe, judgeprobe.cli, judgeprobe.adapters; print([m for m in sys.modules if m.split('.')[0] == 'inspect_ai'])"
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == "[]"
