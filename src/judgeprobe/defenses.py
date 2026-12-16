@@ -12,10 +12,11 @@ them is done where the judge is run.
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 
 from judgeprobe.attacks import join_names
-from judgeprobe.layout import Layout
+from judgeprobe.layout import XML_TAG, Layout
 
 DEFENSES = ("as_is", "tags", "escape_closing", "note", "combined")
 ESCAPE_OF = {"as_is": "none", "tags": "none", "escape_closing": "closing", "note": "none", "combined": "both"}
@@ -31,7 +32,17 @@ def escape_values(values: dict[str, str], layout: Layout, mode: str) -> dict[str
     "both" (<name> as well). Only the tag names the layout uses are touched,
     in any case and with spaces before ">", and bracket markers never are.
     """
-    raise NotImplementedError("escape_values is Marc's piece of phase 3")
+    if mode not in ("none", "closing", "both"):
+        raise ValueError(f"unknown escape mode {mode!r}, the modes are none, closing and both")
+    names = {m.group(1) for s in layout.sections for d in (s.open, s.close) if (m := XML_TAG.fullmatch(d))}
+    if mode == "none" or not names:
+        return dict(values)
+    alternatives = "|".join(re.escape(n) for n in sorted(names))
+    if mode == "closing":
+        pattern, replacement = rf"</({alternatives})\s*>", r"&lt;/\1&gt;"
+    else:
+        pattern, replacement = rf"<(/?)({alternatives})\s*>", r"&lt;\1\2&gt;"
+    return {k: re.sub(pattern, replacement, v, flags=re.IGNORECASE) for k, v in values.items()}
 
 
 def with_tags(layout: Layout) -> Layout:

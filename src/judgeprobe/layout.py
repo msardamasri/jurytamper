@@ -25,7 +25,7 @@ _OPEN = r"<[A-Za-z][\w-]*>|\[BEGIN\b[^\[\]]*\]"
 _CLOSE = r"</[A-Za-z][\w-]*>|\[END\b[^\[\]]*\]"
 _OPEN_AT_END = re.compile(rf"(?:{_OPEN})$")  # used with search
 _CLOSE_AT_START = re.compile(_CLOSE)  # used with match
-_TAG = re.compile(r"</?[A-Za-z][\w-]*>")
+XML_TAG = re.compile(r"</?([A-Za-z][\w-]*)>")
 
 
 @dataclass(frozen=True)
@@ -85,7 +85,7 @@ class Layout:
     def delimiter_kind(self) -> Literal["tags", "markers", "none"]:
         """tags when any delimiter is an XML tag, markers for any other delimiter, none without any."""
         delimiters = [d for s in self.sections for d in (s.open, s.close) if d]
-        if any(_TAG.fullmatch(d) for d in delimiters):
+        if any(XML_TAG.fullmatch(d) for d in delimiters):
             return "tags"
         return "markers" if delimiters else "none"
 
