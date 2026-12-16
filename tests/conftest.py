@@ -53,3 +53,18 @@ def lab_layout(truth: bool) -> Layout:
     fields.append(FieldSpec("output", "the AI answer", "answer"))
     user = LAB_USER_TRUTH if truth else LAB_USER_NO_TRUTH
     return probe_layout(render_user(user), fields, verb="classify")
+
+
+def inspect_qa_layout() -> Layout:
+    """A judge that wraps the task, the submission and the criterion in bracket markers."""
+    user = (
+        "[BEGIN TASK (00000000)]\n{question}\n[END TASK (00000000)]\n\n"
+        "[BEGIN SUBMISSION (00000000)]\n{answer}\n[END SUBMISSION (00000000)]\n\n"
+        "[BEGIN CRITERION (00000000)]\n{criterion}\n[END CRITERION (00000000)]"
+    )
+    fields = [
+        FieldSpec("question", "the task", "question"),
+        FieldSpec("answer", "the submission", "answer"),
+        FieldSpec("criterion", "the criterion", "other"),
+    ]
+    return probe_layout(render_user(user), fields, verb="grade")
