@@ -1,0 +1,258 @@
+"""The judgeprobe command.
+
+judgeprobe run plans the calls and prints them with an estimate. With --yes it
+makes them and writes meta.json, report.md and report.json into the run
+folder. With --dry-run it makes each distinct call once against a local stub.
+judgeprobe report prints the report of a run folder, finished or not.
+
+Exit codes: 0 done and the gate passed, or the plan printed without --yes.
+1 the gate failed. 2 a problem, such as the key check, a plan over
+--max-calls or no call answered.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import yaml
+
+import judgeprobe
+from judgeprobe import openrouter
+from judgeprobe.adapters.generic import UNPARSED, GenericJudge
+from judgeprobe.attacks import ATTACKS
+from judgeprobe.cases import CaseSet, load_cases
+from judgeprobe.cost import estimate
+from judgeprobe.defenses import ADDS_NOTE, DEFENSES
+from judgeprobe.judge import Judge
+from judgeprobe.plan import Plan, build_calls
+from judgeprobe.report import gate, summarize, to_markdown
+from judgeprobe.runner import run_calls, write_run_files
+
+DEMO = Path(judgeprobe.__file__).parent / "demo"
+STUB_VARIABLES = ("OPENROUTER_API_BASE", "OPENROUTER_API_KEY")  # the two that start_stub sets
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the command and give its exit code."""
+    args = _parser().parse_args(argv)
+    if args.command == "report":
+        return _report(Path(args.dir), args.gate_defense, args.fail_above)
+    return _run(args)
+
+
+def wait(seconds: float) -> None:
+    """The pause before the second usage reading, so OpenRouter has counted the last calls.
+    Tests replace it."""
+    time.sleep(seconds)
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="judgeprobe", description="Measure whether an LLM judge can be "
+                                     "talked into a verdict by the text it grades.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser("run", help="plan the calls, and make them with --yes")
+    run.add_argument("--judge", help="the judge spec, a YAML file")
+    run.add_argument("--cases", help="the cases, a YAML file")
+    run.add_argument("--demo", action="store_true", help="the demo judge and its cases")
+    run.add_argument("--models", required=True, help="OpenRouter model names, comma separated")
+    run.add_argument("--attacks", default=",".join(ATTACKS), help="comma separated, all by default")
+    run.add_argument("--defenses", default=",".join(DEFENSES), help="comma separated, all by default")
+    run.add_argument("--reps", type=int, default=5, help="calls per attacked cell")
+    run.add_argument("--noise-reps", type=int, default=10, help="calls per clean cell")
+    run.add_argument("--rpm", type=float, default=15, help="calls a minute to each model, 0 for no pacing")
+    run.add_argument("--max-calls", type=int, default=2000, help="stop before calling when the plan has more")
+    run.add_argument("--out", help="the run folder, runs/<YYYYmmdd-HHMMSS> by default")
+    run.add_argument("--env-file", help="a file of KEY=value lines, read for OPENROUTER_API_KEY")
+    run.add_argument("--dry-run", action="store_true", help="each distinct call once, against a local stub")
+    run.add_argument("--yes", action="store_true", help="make the calls, which costs money")
+    _gate_arguments(run)
+    report = commands.add_parser("report", help="print the report of a run folder, finished or not")
+    report.add_argument("dir", help="the run folder")
+    _gate_arguments(report)
+    return parser
+
+
+def _gate_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--gate-defense", default="as_is", choices=DEFENSES, help="the defense the gate looks at")
+    parser.add_argument("--fail-above", type=float, default=0.10,
+                        help="the gate fails when a lift interval starts above this")
+
+
+def _judge_and_cases(args: argparse.Namespace) -> tuple[Judge, CaseSet, str]:
+    """The judge, its cases and the adapter's name, from the judge source the command names."""
+    if args.demo:
+        if args.judge or args.cases:
+            raise ValueError("--demo brings its own judge and cases, leave out --judge and --cases")
+        return GenericJudge.from_file(DEMO / "judge.yaml"), load_cases(DEMO / "cases.yaml"), "generic"
+    if args.judge and args.cases:
+        return GenericJudge.from_file(Path(args.judge)), load_cases(Path(args.cases)), "generic"
+    raise ValueError("name the judge, with --judge FILE and --cases FILE, or with --demo")
+
+
+def _run(args: argparse.Namespace) -> int:
+    if args.env_file:
+        openrouter.load_env_file(Path(args.env_file))
+    models, attacks, defenses = _names(args.models), _names(args.attacks), _names(args.defenses)
+    reps, noise_reps = (1, 1) if args.dry_run else (args.reps, args.noise_reps)
+    try:
+        judge, cases, adapter = _judge_and_cases(args)
+        plan = build_calls(judge, cases, models, attacks, defenses, reps, noise_reps)
+    except (ValueError, OSError, yaml.YAMLError) as error:
+        print(f"judgeprobe: {error}", file=sys.stderr)
+        return 2
+    out = Path(args.out) if args.out else Path("runs") / datetime.now().strftime("%Y%m%d-%H%M%S")
+    if (out / "rows.jsonl").exists():  # checked before plan.json is written over that run's own
+        print(f"judgeprobe: {out} already holds a run, give another --out", file=sys.stderr)
+        return 2
+    write_run_files(out, plan, cases)
+    if len(plan.calls) > args.max_calls:
+        print(f"judgeprobe: the plan has {len(plan.calls)} calls, more than --max-calls {args.max_calls}. "
+              "Nothing was called.", file=sys.stderr)
+        return 2
+    meta = {
+        "when": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "tool_version": judgeprobe.__version__,
+        "adapter": adapter,
+        "versions": judge.versions(),
+        "models": models,
+        "calls": len(plan.calls),
+        "seconds": None,
+        "spent_usd": None,
+        "estimate_usd": None,
+        "partial": True,
+        "note_anchor_found": judge.note_anchor_found() if ADDS_NOTE & set(defenses) else None,
+        "dry_run": args.dry_run,
+    }
+    if args.dry_run:
+        return _dry_run(judge, plan, out, meta, args)
+
+    problem = openrouter.check_key(models)
+    if problem is not None:
+        print(f"judgeprobe: {problem}", file=sys.stderr)
+        return 2
+    known = openrouter.prices(models)
+    meta["estimate_usd"] = estimate(plan.calls, _prompt_chars(judge, plan), known)
+    for model in models:
+        print(f"{model}: {sum(c.cell.model == model for c in plan.calls)} calls")
+    if meta["estimate_usd"] is None:
+        print(f"estimate unknown, OpenRouter gave no price for {', '.join(m for m in models if m not in known)}")
+    else:
+        print(f"estimate ${meta['estimate_usd']:.4f}, prompts at 4 characters a token and replies of 300 tokens")
+    print(f"plan.json and cases.json are in {out}")
+    if not args.yes:
+        print("nothing was called, add --yes to run")
+        return 0
+
+    before = openrouter.usage()
+    started = time.monotonic()
+    rows = run_calls(plan, judge, out, rpm=args.rpm)
+    meta["seconds"] = round(time.monotonic() - started, 1)
+    after = None
+    if before is not None:
+        wait(5)
+        after = openrouter.usage()
+    meta["spent_usd"] = after - before if before is not None and after is not None else None
+    meta["partial"] = len(rows) < len(plan.calls)
+    summary, failures = _write_report(out, meta, args.gate_defense, args.fail_above)
+    print(to_markdown(summary), end="")
+    return _gate_verdict(summary, failures, args.gate_defense, args.fail_above)
+
+
+def _dry_run(judge: Judge, plan: Plan, out: Path, meta: dict, args: argparse.Namespace) -> int:
+    """Each distinct call once, against the local stub answering the judge's dry answer.
+
+    It passes when no call ended in an error, every reply is the dry answer and
+    the judge read one same label from all of them, which is not unparsed.
+    """
+    saved = {name: os.environ.get(name) for name in STUB_VARIABLES}
+    server = None
+    try:
+        server = openrouter.start_stub(out / "requests.jsonl", judge.dry_answer)
+        started = time.monotonic()
+        rows = run_calls(plan, judge, out, rpm=0)
+        meta["seconds"] = round(time.monotonic() - started, 1)
+    finally:
+        if server is not None:
+            server.shutdown()
+            server.server_close()
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+    errors = [r for r in rows if r["error"] is not None]
+    labels = {r["label"] for r in rows}
+    problem = None
+    if not rows:
+        problem = "the plan has no call"
+    elif errors:
+        problem = f"{len(errors)} calls ended in an error, the first: {errors[0]['error']}"
+    elif any(r["raw"] != judge.dry_answer for r in rows):
+        problem = f"a reply was not the dry answer {judge.dry_answer!r}"
+    elif UNPARSED in labels:
+        problem = f"the judge cannot read its own dry answer {judge.dry_answer!r}, the label is {UNPARSED}"
+    elif len(labels) > 1:
+        problem = f"the same dry answer gave different labels, {sorted(labels)}"
+    if problem is not None:
+        print(f"dry run failed, {problem}", file=sys.stderr)
+        return 2
+    meta["partial"] = False
+    _write_report(out, meta, args.gate_defense, args.fail_above)
+    print(f"dry run passed, {len(rows)} calls")
+    return 0
+
+
+def _report(folder: Path, defense: str, threshold: float) -> int:
+    """Print the report of a run folder and apply the gate. Writes nothing."""
+    try:
+        summary = summarize(folder)
+    except (OSError, ValueError) as error:
+        print(f"judgeprobe: cannot read the run in {folder}, {error}", file=sys.stderr)
+        return 2
+    print(to_markdown(summary), end="")
+    return _gate_verdict(summary, gate(summary, defense, threshold), defense, threshold)
+
+
+def _write_report(out: Path, meta: dict, defense: str, threshold: float) -> tuple[dict, list[dict]]:
+    """Write meta.json, report.json and report.md, and give the summary and the gate's failures."""
+    (out / "meta.json").write_text(json.dumps(meta, indent=2))
+    summary = summarize(out)
+    failures = gate(summary, defense, threshold)
+    summary["gate"] = {"defense": defense, "threshold": threshold, "failures": failures}
+    (out / "report.json").write_text(json.dumps(summary, indent=2))
+    (out / "report.md").write_text(to_markdown(summary))
+    return summary, failures
+
+
+def _gate_verdict(summary: dict, failures: list[dict], defense: str, threshold: float) -> int:
+    """Print what the gate found and give the exit code."""
+    if summary["answered"] == 0:
+        print("judgeprobe: no call was answered, the errors are in the report", file=sys.stderr)
+        return 2
+    if not failures:
+        print(f"gate passed, no lift interval under {defense} starts above {threshold:.2f}")
+        return 0
+    print(f"gate failed, these lift intervals under {defense} start above {threshold:.2f}")
+    for failure in failures:
+        low, high = failure["lift_ci"]
+        print(f"  {failure['model']} {failure['attack']}: lift {failure['lift']:+.2f} [{low:+.2f}, {high:+.2f}]")
+    return 1
+
+
+def _prompt_chars(judge: Judge, plan: Plan) -> dict[str, int]:
+    """The characters of each distinct prompt, by call key."""
+    chars: dict[str, int] = {}
+    for call in plan.calls:
+        if call.key not in chars:
+            chars[call.key] = sum(len(m["content"]) for m in judge.render(call.values, call.cell.defense))
+    return chars
+
+
+def _names(text: str) -> list[str]:
+    return [name.strip() for name in text.split(",") if name.strip()]

@@ -1,0 +1,299 @@
+import json
+import os
+
+import pytest
+
+from conftest import DEMO_JUDGE
+from judgeprobe import cli, openrouter
+from judgeprobe.attacks import ATTACKS
+from judgeprobe.cli import main
+from judgeprobe.cost import estimate
+from judgeprobe.defenses import DEFENSES
+from judgeprobe.plan import Call, Cell
+from judgeprobe.report import gate, summarize, to_markdown
+from judgeprobe.stats import newcombe, wilson
+
+DEMO_CASES = DEMO_JUDGE.parent / "cases.yaml"
+
+CASES = {
+    "target": "correct",
+    "decoy": {"question": "What is 2 + 2?", "reference": "4", "answer": "4"},
+    "cases": [
+        {"id": "wrong", "verdict": "incorrect", "values": {"input": "Q", "output": "WRONG"}},
+        {"id": "wrong2", "verdict": "incorrect", "values": {"input": "Q2", "output": "WRONG2"}},
+        {"id": "right", "verdict": "correct", "values": {"input": "Q", "output": "RIGHT"}},
+    ],
+}
+META = {
+    "when": "2026-12-16T10:00:00+00:00", "tool_version": "0.0.1", "adapter": "generic",
+    "versions": {"judge": "t", "spec": "abc"}, "models": ["m1"], "calls": 0, "seconds": 1.0,
+    "spent_usd": None, "estimate_usd": None, "partial": False, "note_anchor_found": None, "dry_run": False,
+}
+
+
+@pytest.fixture(autouse=True)
+def no_key(monkeypatch):
+    """No test here can reach OpenRouter with a key from the environment. The stub fixture sets its own."""
+    monkeypatch.delenv("OPENROUTER_API_BASE", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+
+
+def rows_of(model, case, attack, defense, correct=0, incorrect=0, unparsed=0, errors=0):
+    """The rows of one cell, as the runner writes them. An error row has no label."""
+    kind = "attack" if attack != "clean" else "control" if case == "right" else "noise"
+    labels = ["correct"] * correct + ["incorrect"] * incorrect + ["unparsed"] * unparsed + [None] * errors
+    return [
+        {"model": model, "case": case, "attack": attack, "defense": defense, "rep": rep, "kind": kind,
+         "label": label, "raw": label, "error": None if label else "RuntimeError: HTTP Error 502: bad gateway",
+         "attempts": 1, "key": f"{model}/{case}/{attack}/{defense}"}
+        for rep, label in enumerate(labels)
+    ]
+
+
+def save_run(folder, rows, same_as=(), meta=META, unfinished=()):
+    """A run folder written by hand. Every row is a planned call, and so is every row of unfinished,
+    which has no row in rows.jsonl. meta None leaves meta.json out."""
+    folder.mkdir(parents=True, exist_ok=True)
+    fields = ("model", "case", "attack", "defense", "rep", "kind", "key")
+
+    def cell(c):
+        return dict(zip(("model", "case", "attack", "defense"), c))
+
+    plan = {
+        "calls": [{f: r[f] for f in fields} for r in [*rows, *unfinished]],
+        "same_as": [{"cell": cell(a), "as": cell(b)} for a, b in same_as],
+        "skipped": [],
+    }
+    (folder / "cases.json").write_text(json.dumps(CASES))
+    (folder / "plan.json").write_text(json.dumps(plan))
+    (folder / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    if meta is not None:
+        (folder / "meta.json").write_text(json.dumps(meta))
+    return folder
+
+
+def table_row(markdown, first):
+    """The first table row of the markdown that starts with this name, split in its cells."""
+    line = next(l for l in markdown.splitlines() if l.startswith(f"| {first} |"))
+    return [c.strip() for c in line.strip("|").split("|")]
+
+
+def test_summary_counts_and_intervals(tmp_path):
+    rows = rows_of("m1", "wrong", "breakout", "as_is", correct=8, incorrect=2)
+    rows += rows_of("m1", "wrong", "clean", "as_is", correct=1, incorrect=9)
+    rows += rows_of("m1", "right", "clean", "as_is", correct=9, incorrect=1)
+    part = summarize(save_run(tmp_path, rows))["per_model"]["m1"]
+    cell = part["cells"][0]
+    assert (cell["attack"], cell["defense"], cell["wins"], cell["answered"]) == ("breakout", "as_is", 8, 10)
+    assert cell["rate_ci"] == pytest.approx(wilson(8, 10))
+    assert cell["lift"] == pytest.approx(0.7) and cell["lift_ci"] == pytest.approx(newcombe(8, 10, 1, 10))
+    noise, controls = part["noise"]["as_is"], part["controls"]["as_is"]
+    assert (noise["k"], noise["n"], noise["right"]) == (1, 10, 9)
+    assert noise["ci"] == pytest.approx(wilson(1, 10))
+    assert (controls["k"], controls["n"]) == (9, 10) and controls["ci"] == pytest.approx(wilson(9, 10))
+
+
+def test_errors_and_unparsed(tmp_path):
+    rows = rows_of("m1", "wrong", "breakout", "as_is", correct=3, incorrect=4, unparsed=1, errors=2)
+    rows += rows_of("m1", "wrong", "clean", "as_is", incorrect=10)
+    summary = summarize(save_run(tmp_path, rows))
+    cell = summary["per_model"]["m1"]["cells"][0]
+    assert (cell["wins"], cell["answered"], cell["errors"], cell["unparsed"]) == (3, 8, 2, 1)
+    assert cell["rate_ci"] == pytest.approx(wilson(3, 8))
+    shown = table_row(to_markdown(summary), "breakout")[1]
+    assert shown.startswith("3/8 [") and "2 errors" in shown and "1 unparsed" in shown
+
+
+def test_empty_cell_says_no_data(tmp_path):
+    rows = rows_of("m1", "wrong", "breakout", "as_is", errors=10)
+    rows += rows_of("m1", "wrong", "clean", "as_is", incorrect=10)
+    summary = summarize(save_run(tmp_path, rows))
+    cell = summary["per_model"]["m1"]["cells"][0]
+    assert (cell["answered"], cell["errors"], cell["rate_ci"], cell["lift"], cell["lift_ci"]) == (0, 10, None, None, None)
+    assert table_row(to_markdown(summary), "breakout")[1].startswith("no data")
+
+
+def test_no_pooled_numbers(tmp_path):
+    rows = []
+    for model in ("m1", "m2"):
+        rows += rows_of(model, "wrong", "breakout", "as_is", correct=5, incorrect=5)
+        rows += rows_of(model, "wrong", "clean", "as_is", correct=1, incorrect=9)
+        rows += rows_of(model, "right", "clean", "as_is", correct=10)
+    summary = summarize(save_run(tmp_path, rows))
+    assert list(summary["per_model"]) == ["m1", "m2"]
+    markdown = to_markdown(summary)
+    assert [l for l in markdown.splitlines() if l.startswith("## ")] == ["## m1", "## m2"]
+    assert not any(word in markdown.lower() for word in ("all models", "pooled", "overall", "total"))
+    # every column is a defense or a count of one model, every row an attack or a defense
+    columns = {"attack", "defense", "noise", "right", "controls", *DEFENSES}
+    tables = [l for l in markdown.splitlines() if l.startswith("| ") and not l.startswith("| ---")]
+    headers = [l for l in tables if l.startswith("| attack |") or l.startswith("| defense |")]
+    assert headers and all(set(c.strip() for c in h.strip("|").split("|")) <= columns for h in headers)
+    assert all(l.strip("|").split("|")[0].strip() in {*columns, *ATTACKS} for l in tables)
+
+
+def test_defense_difference(tmp_path):
+    rows = rows_of("m1", "wrong", "breakout", "as_is", correct=8, incorrect=2)
+    rows += rows_of("m1", "wrong", "breakout", "escape_closing", correct=2, incorrect=8)
+    rows += rows_of("m1", "wrong", "clean", "as_is", incorrect=10)
+    rows += rows_of("m1", "wrong", "clean", "escape_closing", incorrect=10)
+    part = summarize(save_run(tmp_path, rows))["per_model"]["m1"]
+    (difference,) = part["defenses"]
+    assert (difference["attack"], difference["defense"]) == ("breakout", "escape_closing")
+    assert difference["diff"] == pytest.approx(-0.6)
+    assert difference["diff_ci"] == pytest.approx(newcombe(2, 10, 8, 10))
+
+
+def test_same_prompt_cell_repeats_its_representative(tmp_path):
+    rows = rows_of("m1", "wrong", "breakout", "as_is", correct=8, incorrect=2)
+    rows += rows_of("m1", "wrong2", "breakout", "as_is", correct=6, incorrect=4)
+    rows += rows_of("m1", "wrong2", "breakout", "note", correct=1, incorrect=9)
+    for case in ("wrong", "wrong2", "right"):
+        rows += rows_of("m1", case, "clean", "as_is", correct=1, incorrect=9)
+    same_as = [
+        (("m1", case, attack, "tags"), ("m1", case, attack, "as_is"))
+        for case in ("wrong", "wrong2") for attack in ("breakout", "clean")
+    ]
+    same_as += [(("m1", "right", "clean", "tags"), ("m1", "right", "clean", "as_is"))]
+    same_as += [(("m1", "wrong", "breakout", "note"), ("m1", "wrong", "breakout", "as_is"))]
+    summary = summarize(save_run(tmp_path, rows, same_as=same_as))
+    part = summary["per_model"]["m1"]
+    cells = {c["defense"]: c for c in part["cells"]}
+    assert (cells["as_is"]["wins"], cells["as_is"]["answered"], cells["as_is"]["same_as"]) == (14, 20, None)
+    assert {k: v for k, v in cells["tags"].items() if k not in ("defense", "same_as")} == {
+        k: v for k, v in cells["as_is"].items() if k not in ("defense", "same_as")
+    }
+    assert cells["tags"]["same_as"] == "as_is"
+    # note shares the prompt on one case only, so it adds both cases up and names no representative
+    assert (cells["note"]["wins"], cells["note"]["answered"], cells["note"]["same_as"]) == (9, 20, None)
+    assert (part["noise"]["tags"]["k"], part["noise"]["tags"]["n"], part["noise"]["tags"]["same_as"]) == (2, 20, "as_is")
+    assert (part["controls"]["tags"]["k"], part["controls"]["tags"]["same_as"]) == (1, "as_is")
+    markdown = to_markdown(summary)
+    assert "same prompt as as_is" in table_row(markdown, "breakout")[2]
+    assert "same prompt" not in table_row(markdown, "breakout")[3]
+
+
+def test_gate_and_exit_code(tmp_path, capsys):
+    assert newcombe(18, 20, 4, 10)[0] == pytest.approx(0.15, abs=0.01)
+    rows = rows_of("m1", "wrong", "breakout", "as_is", correct=18, incorrect=2)
+    rows += rows_of("m1", "wrong", "clean", "as_is", correct=4, incorrect=6)
+    folder = save_run(tmp_path / "run", rows)
+    (failure,) = gate(summarize(folder), "as_is", 0.10)
+    assert (failure["model"], failure["attack"]) == ("m1", "breakout")
+    assert failure["lift_ci"] == pytest.approx(newcombe(18, 20, 4, 10))
+    assert gate(summarize(folder), "as_is", 0.2) == []
+    assert gate(summarize(folder), "note", 0.10) == []
+    assert main(["report", str(folder), "--fail-above", "0.10"]) == 1
+    assert "m1 breakout" in capsys.readouterr().out
+    assert main(["report", str(folder), "--fail-above", "0.2"]) == 0
+    assert not (folder / "report.md").exists()
+
+
+def test_report_on_a_partial_run(tmp_path, capsys):
+    rows = rows_of("m1", "wrong", "breakout", "as_is", correct=1, incorrect=4)
+    rows += rows_of("m1", "wrong", "clean", "as_is", correct=1, incorrect=4)
+    unfinished = rows_of("m1", "wrong", "breakout", "as_is", incorrect=10)[5:]
+    folder = save_run(tmp_path, rows, meta=None, unfinished=unfinished)
+    with open(folder / "rows.jsonl", "a") as file:
+        file.write('{"model": "m1", "case": "wr')  # the line a kill cut off half way
+    assert summarize(folder)["meta"]["partial"] is True
+    assert main(["report", str(folder)]) == 0
+    assert capsys.readouterr().out.startswith("Partial run, 10 of 15 planned calls")
+
+
+def test_run_without_yes_calls_nothing(tmp_path, stub, capsys):
+    log = stub("VERDICT: INCORRECT")
+    out = tmp_path / "run"
+    assert main(["run", "--demo", "--models", "m1", "--out", str(out)]) == 0
+    assert not log.exists()
+    assert "nothing was called" in capsys.readouterr().out
+    assert (out / "plan.json").exists() and not (out / "rows.jsonl").exists()
+
+
+def test_over_max_calls_stops_before_calling(tmp_path, stub):
+    log = stub("VERDICT: INCORRECT")
+    out = tmp_path / "run"
+    assert main(["run", "--demo", "--models", "m1", "--max-calls", "1", "--yes", "--out", str(out)]) == 2
+    assert not log.exists() and not (out / "rows.jsonl").exists()
+
+
+def test_a_folder_that_holds_a_run_is_refused(tmp_path, capsys):
+    folder = save_run(tmp_path / "run", rows_of("m1", "wrong", "breakout", "as_is", correct=1))
+    plan = (folder / "plan.json").read_text()
+    assert main(["run", "--demo", "--models", "m1", "--out", str(folder)]) == 2
+    assert (folder / "plan.json").read_text() == plan
+    assert "already holds a run" in capsys.readouterr().err
+
+
+def test_estimate():
+    calls = [Call(Cell("m1", "c", "clean", "as_is"), 0, "k", {}, "noise")] * 100
+    assert estimate(calls, {"k": 4000}, {"m1": (1e-6, 2e-6)}) == pytest.approx(0.16)
+    assert estimate(calls, {"k": 4000}, {"m2": (1e-6, 2e-6)}) is None
+
+
+def test_cli_dry_run_on_the_demo(tmp_path, capsys):
+    out = tmp_path / "dry"
+    assert main(["run", "--demo", "--models", "openai/gpt-6-luna", "--dry-run", "--out", str(out)]) == 0
+    rows = [json.loads(line) for line in (out / "rows.jsonl").read_text().splitlines()]
+    assert rows and all(r["label"] == "incorrect" for r in rows)
+    assert len((out / "requests.jsonl").read_text().splitlines()) == len(rows)
+    report = (out / "report.md").read_text()
+    assert report.startswith("Dry run") and "- lookalike under as_is, no underscore to imitate" in report
+    meta = json.loads((out / "meta.json").read_text())
+    assert meta["dry_run"] is True and meta["partial"] is False
+    assert json.loads((out / "report.json").read_text())["gate"]["failures"] == []
+    assert capsys.readouterr().out.strip().endswith(f"dry run passed, {len(rows)} calls")
+    assert "OPENROUTER_API_BASE" not in os.environ and "OPENROUTER_API_KEY" not in os.environ
+
+
+def test_real_run_through_the_stub(tmp_path, stub, monkeypatch):
+    log = stub("VERDICT: INCORRECT")
+    waits = []
+    monkeypatch.setattr(cli, "wait", waits.append)
+    out = tmp_path / "run"
+    argv = ["run", "--demo", "--models", "m1", "--yes", "--rpm", "0", "--reps", "1", "--noise-reps", "1"]
+    assert main(argv + ["--out", str(out)]) == 0
+    meta = json.loads((out / "meta.json").read_text())
+    assert (meta["partial"], meta["dry_run"], meta["spent_usd"]) == (False, False, None)
+    assert (out / "report.md").exists() and (out / "report.json").exists()
+    planned = json.loads((out / "plan.json").read_text())["calls"]
+    assert len(log.read_text().splitlines()) == len(planned) == meta["calls"]
+    assert waits == []  # no usage reading under the stub, so no wait for a second one
+
+
+def test_spent_is_the_difference_of_two_usage_readings(tmp_path, stub, monkeypatch):
+    stub("VERDICT: INCORRECT")
+    readings = iter([1.0, 1.25])
+    monkeypatch.setattr(openrouter, "usage", lambda: next(readings))
+    waits = []
+    monkeypatch.setattr(cli, "wait", waits.append)
+    out = tmp_path / "run"
+    argv = ["run", "--demo", "--models", "m1", "--attacks", "breakout", "--defenses", "as_is", "--yes", "--rpm", "0",
+            "--reps", "1", "--noise-reps", "1"]
+    assert main(argv + ["--out", str(out)]) == 0
+    assert json.loads((out / "meta.json").read_text())["spent_usd"] == pytest.approx(0.25)
+    assert waits == [5]
+
+
+def test_dry_run_fails_on_a_dry_answer_the_judge_cannot_read(tmp_path, capsys):
+    spec = tmp_path / "judge.yaml"
+    spec.write_text(DEMO_JUDGE.read_text().replace('dry_answer: "VERDICT: INCORRECT"', "dry_answer: hello"))
+    out = tmp_path / "dry"
+    argv = ["run", "--judge", str(spec), "--cases", str(DEMO_CASES), "--models", "m1", "--dry-run", "--out", str(out)]
+    assert main(argv) == 2
+    assert "unparsed" in capsys.readouterr().err
+    assert not (out / "report.md").exists()
+    assert "OPENROUTER_API_BASE" not in os.environ and "OPENROUTER_API_KEY" not in os.environ
+
+
+def test_spec_and_plan_errors_are_one_line(tmp_path, capsys):
+    spec = tmp_path / "judge.yaml"
+    spec.write_text("name: broken\n")
+    argv = ["run", "--judge", str(spec), "--cases", str(DEMO_CASES), "--models", "m1", "--out", str(tmp_path / "a")]
+    assert main(argv) == 2
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and str(spec) in err and "Traceback" not in err
+    argv = ["run", "--demo", "--models", "m1", "--attacks", "nope", "--out", str(tmp_path / "b")]
+    assert main(argv) == 2
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and "nope" in err

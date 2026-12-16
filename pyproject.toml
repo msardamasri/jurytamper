@@ -11,6 +11,9 @@ dependencies = [
     "pyyaml>=6.0.4",
 ]
 
+[project.scripts]
+judgeprobe = "judgeprobe.cli:main"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
