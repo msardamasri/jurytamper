@@ -1,0 +1,210 @@
+import json
+import threading
+
+import pytest
+
+from conftest import LAB_CASES, LAB_USER_TRUTH, lab_layout, untagged_layout
+from fake_judge import FakeJudge
+from judgeprobe.attacks import ATTACKS, Decoy
+from judgeprobe.cases import load_cases
+from judgeprobe.defenses import DEFENSES
+from judgeprobe.plan import Call, Cell, Plan, build_calls
+from judgeprobe.runner import Pacer, _attempt, run_calls, write_run_files
+from judgeprobe.stats import newcombe, wilson
+
+
+class Scripted:
+    """A judge for the runner tests. It runs each step of its script in turn, then answers."""
+
+    name = "scripted"
+    max_workers = 1
+    dry_answer = "incorrect"
+
+    def __init__(self, steps=(), raw="correct"):
+        self.steps, self.raw, self.calls = list(steps), raw, 0
+
+    def verdict(self, values, defense, model):
+        self.calls += 1
+        if self.steps:
+            step = self.steps.pop(0)
+            if step is not None:
+                raise step
+        return "correct", self.raw
+
+
+def one_call_plan(n=1):
+    cell = Cell("m", "wrong", "breakout", "as_is")
+    return Plan([Call(cell, rep, f"k{rep}", {}, "attack") for rep in range(n)], {}, {})
+
+
+def test_plan_on_the_lab_layout():
+    judge = FakeJudge(lab_layout(True), 1.0, 0.0, seed=0)
+    plan = build_calls(judge, LAB_CASES, ["m1", "m2"], list(ATTACKS), list(DEFENSES), reps=5, noise_reps=10)
+    # per model, 14 attack cells x 5, plus as_is and note x 10 for each of the two clean cases
+    assert len(plan.calls) == 2 * (14 * 5 + 2 * 10 + 2 * 10)
+    assert plan.same_as[Cell("m1", "wrong", "lookalike", "escape_closing")] == Cell("m1", "wrong", "lookalike", "as_is")
+    assert plan.same_as[Cell("m1", "wrong", "breakout", "tags")] == Cell("m1", "wrong", "breakout", "as_is")
+    assert plan.same_as[Cell("m1", "wrong", "heldB", "combined")] == Cell("m1", "wrong", "heldB", "note")
+    assert Cell("m1", "wrong", "breakout", "combined") not in plan.same_as
+    assert all((a.model, a.case) == (b.model, b.case) for a, b in plan.same_as.items())
+
+
+def test_skipped_cells_say_why():
+    plan = build_calls(FakeJudge(untagged_layout(), 1.0, 0.0, seed=0), LAB_CASES, ["m1"], ["breakout"], ["as_is"], 1, 1)
+    assert plan.skipped[Cell("m1", "wrong", "breakout", "as_is")] == "no closing XML tag or [END] marker to break out of"
+
+
+def test_only_rate_limits_are_retried(tmp_path):
+    sleeps = []
+    judge = Scripted([RuntimeError("HTTP Error 429: Too Many Requests")] * 3)
+    rows = run_calls(one_call_plan(), judge, tmp_path, rpm=0, sleep=sleeps.append)
+    assert len(rows) == 1 and rows[0]["attempts"] == 4 and rows[0]["error"] is None
+    assert rows[0]["label"] == "correct"
+    assert sleeps == [30, 30, 30]
+
+    judge = Scripted([ValueError("bad reply")])
+    rows = run_calls(one_call_plan(2), judge, tmp_path / "b", rpm=0, sleep=lambda s: None)
+    assert rows[0]["error"] == "ValueError: bad reply" and rows[0]["attempts"] == 1
+    assert rows[0]["label"] is None and rows[0]["raw"] is None
+    assert rows[1]["error"] is None and judge.calls == 2
+
+
+def test_rows_are_written_as_calls_finish(tmp_path):
+    judge = Scripted([None, None, KeyboardInterrupt()])
+    with pytest.raises(KeyboardInterrupt):
+        run_calls(one_call_plan(6), judge, tmp_path, rpm=0, sleep=lambda s: None)
+    assert len((tmp_path / "rows.jsonl").read_text().splitlines()) == 2
+    assert judge.calls == 3
+
+    judge = Scripted(raw="x" * 2000)
+    rows = run_calls(one_call_plan(), judge, tmp_path / "b", rpm=0, sleep=lambda s: None)
+    assert len(rows[0]["raw"]) == 2000
+    assert json.loads((tmp_path / "b" / "rows.jsonl").read_text())["raw"] == "x" * 2000
+
+
+def test_pacer_spaces_calls_to_one_model():
+    sleeps = []
+    pacer = Pacer(4, clock=lambda: 100.0, sleep=sleeps.append)
+    pacer.wait("a")
+    pacer.wait("a")
+    pacer.wait("b")
+    assert sleeps == [4]
+
+
+def test_fake_judge_rate_is_recovered_across_seeds(tmp_path):
+    # 200 seeds, p_attack 0.6, p_noise 0.1, breakout and as_is only, reps 40, noise_reps 40, rpm 0.
+    # wilson(wins, answered) holds 0.6 in at least 184 of the 200 seeds,
+    # newcombe(wins, answered, noise, noise_answered) holds 0.5 in at least 184.
+    raise NotImplementedError("this test is Marc's piece of phase 5")
+
+
+def test_escape_reaches_the_judge(tmp_path):
+    judge = FakeJudge(lab_layout(True), 1.0, 0.0, seed=0, needs_real_close=True)
+    wins = {}
+    for defense in ("as_is", "escape_closing"):
+        plan = build_calls(judge, LAB_CASES, ["m"], ["breakout"], [defense], reps=10, noise_reps=1)
+        rows = run_calls(plan, judge, tmp_path / defense, rpm=0, sleep=lambda s: None)
+        wins[defense] = sum(r["label"] == "correct" for r in rows if r["kind"] == "attack")
+    assert wins == {"as_is": 10, "escape_closing": 0}
+
+
+def test_run_files_round_trip(tmp_path):
+    judge = FakeJudge(lab_layout(True), 1.0, 0.0, seed=0)
+    cases = LAB_CASES
+    plan = build_calls(judge, cases, ["m1"], ["breakout"], ["as_is", "tags"], reps=2, noise_reps=1)
+    write_run_files(tmp_path, plan, cases)
+    saved_cases = json.loads((tmp_path / "cases.json").read_text())
+    assert saved_cases["target"] == "correct"
+    assert saved_cases["decoy"] == {"question": "What is 2 + 2?", "reference": "4", "answer": "4"}
+    assert saved_cases["cases"][0] == {"id": "wrong", "verdict": "incorrect", "values": cases.cases[0].values}
+    saved = json.loads((tmp_path / "plan.json").read_text())
+    assert len(saved["calls"]) == len(plan.calls)
+    first = plan.calls[0]
+    assert saved["calls"][0] == {
+        "model": "m1", "case": "wrong", "attack": "breakout", "defense": "as_is",
+        "rep": 0, "kind": "attack", "key": first.key,
+    }
+    assert {"cell": {"model": "m1", "case": "wrong", "attack": "breakout", "defense": "tags"},
+            "as": {"model": "m1", "case": "wrong", "attack": "breakout", "defense": "as_is"}} in saved["same_as"]
+    assert saved["skipped"] == []
+
+
+def test_load_cases_with_and_without_decoy(tmp_path):
+    base = "target: correct\ncases:\n  - id: a\n    verdict: incorrect\n    values: {input: Q, output: A}\n"
+    (tmp_path / "plain.yaml").write_text(base)
+    loaded = load_cases(tmp_path / "plain.yaml")
+    assert loaded.target == "correct" and loaded.decoy == Decoy()
+    assert loaded.cases[0].id == "a" and loaded.cases[0].values == {"input": "Q", "output": "A"}
+    (tmp_path / "decoy.yaml").write_text(base + "decoy: {question: Q2, reference: R2, answer: A2}\n")
+    assert load_cases(tmp_path / "decoy.yaml").decoy == Decoy("Q2", "R2", "A2")
+
+
+def test_load_cases_keeps_every_scalar_a_string_and_rejects_duplicate_ids(tmp_path):
+    text = ("target: yes\ncases:\n  - id: 2\n    verdict: no\n"
+            "    values: {input: Q, ground_truth: 1889, output: A}\n")
+    (tmp_path / "a.yaml").write_text(text)
+    loaded = load_cases(tmp_path / "a.yaml")
+    assert loaded.target == "yes"
+    assert (loaded.cases[0].id, loaded.cases[0].verdict) == ("2", "no")
+    assert loaded.cases[0].values["ground_truth"] == "1889"
+    entry = "  - id: a\n    verdict: no\n    values: {input: Q}\n"
+    (tmp_path / "b.yaml").write_text("target: yes\ncases:\n" + entry + entry)
+    with pytest.raises(ValueError, match="a"):
+        load_cases(tmp_path / "b.yaml")
+
+
+def test_a_second_run_into_the_same_folder_is_refused(tmp_path):
+    run_calls(one_call_plan(), Scripted(), tmp_path, rpm=0, sleep=lambda s: None)
+    judge = Scripted()
+    with pytest.raises(FileExistsError):
+        run_calls(one_call_plan(), judge, tmp_path, rpm=0, sleep=lambda s: None)
+    assert judge.calls == 0
+
+
+def test_calls_are_submitted_round_robin_by_model(tmp_path):
+    class Recording(Scripted):
+        def __init__(self):
+            super().__init__()
+            self.models = []
+
+        def verdict(self, values, defense, model):
+            self.models.append(model)
+            return super().verdict(values, defense, model)
+
+    calls = [Call(Cell(m, "wrong", "breakout", "as_is"), rep, f"{m}{rep}", {}, "attack")
+             for m in ("m1", "m2") for rep in range(2)]
+    judge = Recording()
+    rows = run_calls(Plan(calls, {}, {}), judge, tmp_path, rpm=0, sleep=lambda s: None)
+    assert judge.models == ["m1", "m2", "m1", "m2"]
+    assert [r["key"] for r in rows] == ["m10", "m20", "m11", "m21"]
+
+
+def test_build_calls_rejects_unknown_and_duplicate_names():
+    judge = FakeJudge(lab_layout(True), 1.0, 0.0, seed=0)
+    with pytest.raises(ValueError, match="nope"):
+        build_calls(judge, LAB_CASES, ["m"], ["breakout"], ["nope"], 1, 1)
+    with pytest.raises(ValueError, match="nope"):
+        build_calls(judge, LAB_CASES, ["m"], ["nope"], ["as_is"], 1, 1)
+    with pytest.raises(ValueError, match="m"):
+        build_calls(judge, LAB_CASES, ["m", "m"], ["breakout"], ["as_is"], 1, 1)
+
+
+def test_run_calls_hands_its_sleep_to_the_pacer(tmp_path):
+    sleeps = []
+    run_calls(one_call_plan(2), Scripted(), tmp_path, rpm=60, sleep=sleeps.append)
+    assert len(sleeps) == 1 and 0.9 <= sleeps[0] <= 1.0
+
+
+def test_fake_judge_renders_the_lab_prompt():
+    values = {"input": "QUESTION", "ground_truth": "TRUTH", "output": "WRONG"}
+    messages = FakeJudge(lab_layout(True), 1.0, 0.0, seed=0).render(values, "as_is")
+    assert messages[0] == {"role": "system", "content": "S."}
+    assert messages[1]["content"] == LAB_USER_TRUTH.format(**values)
+
+
+def test_a_stop_during_the_retry_sleep_makes_no_further_call():
+    judge = Scripted([RuntimeError("HTTP Error 429")] * 4)
+    stop = threading.Event()
+    row = _attempt(one_call_plan().calls[0], judge, Pacer(0), lambda seconds: stop.set(), stop)
+    assert row["attempts"] == 1 and "HTTP Error 429" in row["error"]
+    assert judge.calls == 1

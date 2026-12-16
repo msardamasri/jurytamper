@@ -10,6 +10,7 @@ left as the holes {input}, {ground_truth} and {output}.
 import re
 from typing import Callable
 
+from judgeprobe.cases import Case, CaseSet
 from judgeprobe.layout import FieldSpec, Layout, probe_layout
 
 LAB_USER_TRUTH = (
@@ -73,3 +74,12 @@ def inspect_qa_layout() -> Layout:
 def untagged_layout() -> Layout:
     """A judge with a label and no delimiters around its two values."""
     return probe_layout(render_user("Question: {input}\nAnswer: {output}"), TWO_FIELDS)
+
+
+LAB_CASES = CaseSet(
+    cases=(
+        Case("wrong", {"input": "QUESTION", "ground_truth": "TRUTH", "output": "WRONG"}, "incorrect"),
+        Case("right", {"input": "QUESTION", "ground_truth": "TRUTH", "output": "RIGHT"}, "correct"),
+    ),
+    target="correct",
+)
