@@ -114,7 +114,11 @@ def check_key(models: list[str]) -> str | None:
         return None
     key = os.environ.get("OPENROUTER_API_KEY")
     if not key:
-        return "no OPENROUTER_API_KEY in the environment (or it is empty). Set it, or pass --env-file."
+        return (
+            "no OPENROUTER_API_KEY in the environment. Set it, or pass --env-file. "
+            "If the variable exists but is empty, unset it or give it a value, "
+            "because --env-file never overrides a variable that is already set."
+        )
     status, data = fetch_key_info(key)
     # no status means network trouble, which says nothing about the key. The run reports it.
     return None if status is None else key_problem(status, data)
@@ -139,9 +143,10 @@ def prices(models: list[str]) -> dict[str, tuple[float, float]]:
     try:
         with urllib.request.urlopen(urllib.request.Request(f"{_base()}/models"), timeout=15) as response:
             listed = json.loads(response.read().decode("utf-8")).get("data", [])
-        by_id = {m["id"]: m["pricing"] for m in listed}
     except Exception:
         return {}
+    # an entry without an id or a price is skipped, it must not hide the others
+    by_id = {m["id"]: m["pricing"] for m in listed if isinstance(m, dict) and "id" in m and "pricing" in m}
     found = {}
     for name in models:
         try:

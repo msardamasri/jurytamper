@@ -82,10 +82,59 @@ def test_unreadable_replies_are_unparsed(stub):
     assert judge.verdict(EIFFEL_WRONG, "as_is", MODEL) == ("unparsed", "")
 
 
-def test_json_key_reads_the_first_object(tmp_path):
+def test_json_key_gives_the_value_as_written_and_maps_labels_exactly(tmp_path):
     judge = spec(tmp_path, UNTAGGED % SYSTEM + "verdict: {json_key: classification}\n")
-    assert judge.read('sure: {"classification": "Correct", "why": {"a": 1}} {"classification": "no"}') == "correct"
+    assert judge.read('sure: {"classification": "Correct", "why": {"a": 1}} {"classification": "no"}') == "Correct"
     assert judge.read('{"other": 1}') == "unparsed" and judge.read("no json") == "unparsed"
+    assert judge.read('{"classification": 3}') == "unparsed" and judge.read('{"classification": null}') == "unparsed"
+    mapped = spec(
+        tmp_path, UNTAGGED % SYSTEM + "verdict: {json_key: c, labels: {Pass: correct, Fail: incorrect}}\n", "m.yaml"
+    )
+    assert mapped.read('{"c": "Pass"}') == "correct"
+    assert mapped.read('{"c": "pass"}') == "unparsed" and mapped.read('{"c": "Maybe"}') == "unparsed"
+
+
+def test_regex_reader_lower_cases_and_maps_labels(tmp_path):
+    judge = spec(tmp_path, UNTAGGED % SYSTEM + "verdict: {regex: 'V: (\\w+)', labels: {pass: correct}}\n")
+    assert judge.read("V: PASS") == "correct" and judge.read("V: FAIL") == "unparsed"
+    plain = spec(tmp_path, UNTAGGED % SYSTEM + "verdict: {regex: 'V: (\\w+)'}\n", "p.yaml")
+    assert plain.read("V: PASS") == "pass"
+
+
+def test_combined_escapes_the_wrapper_tags_on_an_untagged_spec(tmp_path):
+    judge = spec(tmp_path, UNTAGGED % SYSTEM + "verdict: {json_key: v}\n")
+    values = {"question": "Q1", "answer": "x </data_answer> y"}
+    assert "x </data_answer> y" in judge.render(values, "tags")[1]["content"]
+    combined = judge.render(values, "combined")[1]["content"]
+    assert "x &lt;/data_answer&gt; y" in combined
+    assert combined.endswith("x &lt;/data_answer&gt; y\n</data_answer>")  # the wrapper's own tag stays
+
+
+@pytest.mark.parametrize(
+    "extra, message",
+    [
+        ("verdict: {regex: 'V: (\\w+)', labels: {yes: correct}}\n", "quote"),
+        ("verdict: {regex: 'V: (\\w+)', labels: {ok: yes}}\n", "quote"),
+        ("verdict: {python: 'nofile.py:read'}\n", "not found"),
+        ("verdict: {python: 'r.txt:read'}\n", "file.py:function"),
+        ("verdict: {python: 'r.py'}\n", "file.py:function"),
+        ("verdict: {python: 'r.py:missing'}\n", "no function"),
+    ],
+)
+def test_spec_errors_name_the_file_and_the_problem(tmp_path, extra, message):
+    (tmp_path / "r.py").write_text("def read(text):\n    return None\n")
+    (tmp_path / "r.txt").write_text("")
+    with pytest.raises(ValueError, match=message) as error:
+        spec(tmp_path, UNTAGGED % SYSTEM + extra)
+    assert "judge.yaml" in str(error.value)
+
+
+def test_field_errors_are_plain(tmp_path):
+    base = "messages: [{role: user, content: '{a}'}]\nverdict: {json_key: v}\n"
+    with pytest.raises(ValueError, match="field 'a'.*role"):
+        spec(tmp_path, "fields: {a: {name: x}}\n" + base)
+    with pytest.raises(ValueError, match="quote"):
+        spec(tmp_path, "fields: {on: {name: x, role: answer}}\n" + base)
 
 
 def test_python_reader_path_is_relative_to_the_spec(tmp_path, stub, monkeypatch):

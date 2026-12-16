@@ -145,6 +145,23 @@ def test_prices_read_the_public_model_list(monkeypatch):
     assert seen["url"] == "http://127.0.0.1:9/v1/models" and seen["auth"] is None  # public, no key sent
 
 
+def test_one_broken_listing_does_not_empty_the_prices(monkeypatch):
+    payload = {"data": [
+        {"pricing": {"prompt": "1", "completion": "1"}},
+        {"id": "no/pricing"},
+        {"id": "ok/model", "pricing": {"prompt": "0.5", "completion": "2"}},
+    ]}
+    monkeypatch.setattr(openrouter.urllib.request, "urlopen", lambda r, timeout: reply(payload))
+    assert prices(["ok/model"]) == {"ok/model": (0.5, 2.0)}
+
+
+def test_missing_key_message_covers_an_empty_variable(monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_BASE", raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    problem = check_key(["m"])
+    assert "empty" in problem and "unset" in problem and "--env-file" in problem
+
+
 def test_prices_are_empty_when_the_list_cannot_be_read(stub, monkeypatch):
     stub("x")  # the stub answers POST only, so GET /models fails
     assert prices(["openai/gpt-6-luna"]) == {}
