@@ -93,6 +93,8 @@ def _judge_and_cases(args: argparse.Namespace) -> tuple[Judge, CaseSet, str]:
     """The judge, its cases and the adapter's name, from the judge source the command names."""
     if args.inspect_log:
         return _inspect_judge_and_cases(args)
+    if args.scorer:
+        raise ValueError("--scorer names the scorer of an Inspect log, give it with --inspect-log")
     if args.demo:
         if args.judge or args.cases:
             raise ValueError("--demo brings its own judge and cases, leave out --judge and --cases")

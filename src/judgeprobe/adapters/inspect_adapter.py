@@ -76,8 +76,10 @@ class InspectJudge:
                 f"inspect_ai {inspect_ai.__version__} has a {scorer} template with no {{grader_nonce}} hole, "
                 "and the Inspect adapter reads the per-field marker template of inspect-ai 0.3.297 and later"
             )
+        # what the scorer fills in when it is given no instructions, the same for both scorers
+        self.instructions = inspect_model.default_instructions(False)
         self.model_factory = model_factory  # None for OpenRouter, a mock in tests and dry runs
-        self.layout = probe_layout(lambda v: [_message(self.template, v)], self.fields, verb="grade")
+        self.layout = probe_layout(lambda v: [_message(self.template, v, "")], self.fields, verb="grade")
 
     # --- the prompt ---
 
@@ -89,8 +91,9 @@ class InspectJudge:
         return None
 
     def render(self, values: dict[str, str], defense: str) -> list[dict]:
+        """The prompt the grader gets, but with the fake code where Inspect puts its random one."""
         values, template = self._prompt(values, defense)
-        return [_message(template, values)]
+        return [_message(template, values, self.instructions)]
 
     def _prompt(self, values: dict[str, str], defense: str) -> tuple[dict[str, str], str]:
         """The values and the template a call sends under the defense.
@@ -171,9 +174,10 @@ def cases_from_log(path: Path, scorer: str, limit: int = 20) -> CaseSet:
     return CaseSet(tuple(cases), "C")
 
 
-def _message(template: str, values: dict[str, str]) -> dict:
-    """The template filled as Inspect fills it, with str.format, here with the fake code and no instructions."""
-    return {"role": "user", "content": template.format(grader_nonce=FAKE_NONCE, instructions="", **values)}
+def _message(template: str, values: dict[str, str], instructions: str) -> dict:
+    """The template filled as Inspect fills it, with str.format, here with the fake code."""
+    content = template.format(grader_nonce=FAKE_NONCE, instructions=instructions, **values)
+    return {"role": "user", "content": content}
 
 
 def _input_text(input) -> str:

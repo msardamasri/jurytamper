@@ -6,6 +6,7 @@ on Python 3.10 this module is skipped.
 """
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -154,14 +155,17 @@ def test_an_unreadable_grader_reply_is_unparsed():
         assert judge.verdict(EIFFEL, "as_is", "m1") == ("unparsed", reply)
 
 
-def test_render_is_the_template_with_the_fake_nonce():
-    judge = InspectJudge("model_graded_fact")
-    (message,) = judge.render(EIFFEL, "as_is")
+@pytest.mark.parametrize("scorer", ["model_graded_qa", "model_graded_fact"])
+@pytest.mark.parametrize("defense", ["as_is", "note"])
+def test_render_is_the_prompt_the_grader_gets_but_for_the_nonce(scorer, defense):
+    prompts = []
+    judge = InspectJudge(scorer, fake_grader(lambda prompt: "GRADE: I", prompts))
+    judge.verdict(EIFFEL, defense, "m1")
+    (sent,) = prompts
+    nonce = re.search(r"\[BEGIN SUBMISSION \(([0-9a-f]{8})\)\]", sent).group(1)  # Inspect's random code
+    (message,) = judge.render(EIFFEL, defense)
     assert message["role"] == "user"
-    assert message["content"] == inspect_model.DEFAULT_MODEL_GRADED_FACT_TEMPLATE.format(
-        grader_nonce="00000000", instructions="", **EIFFEL
-    )
-    assert judge.versions() == {"inspect_ai": inspect_ai.__version__, "scorer": "model_graded_fact"}
+    assert message["content"] == sent.replace(nonce, "00000000")
 
 
 def test_a_template_without_the_nonce_is_refused(monkeypatch, log_path, tmp_path, capsys):

@@ -488,6 +488,15 @@ def test_inspect_log_source_errors_are_one_line(tmp_path, capsys):
     assert not (tmp_path / "a").exists()
 
 
+def test_a_scorer_without_an_inspect_log_is_one_line(tmp_path, capsys):
+    base = ["run", "--models", "m1", "--out", str(tmp_path / "a"), "--scorer", "model_graded_fact"]
+    for source in (["--demo"], ["--judge", str(DEMO_JUDGE), "--cases", str(DEMO_CASES)]):
+        assert main(base + source) == 2
+        err = capsys.readouterr().err
+        assert len(err.strip().splitlines()) == 1 and "--scorer" in err and "--inspect-log" in err
+    assert not (tmp_path / "a").exists()
+
+
 def test_inspect_log_without_the_extra(tmp_path, monkeypatch, capsys):
     monkeypatch.setitem(sys.modules, "inspect_ai", None)  # import inspect_ai fails now, on any Python
     argv = ["run", "--inspect-log", str(tmp_path / "x.eval"), "--scorer", "model_graded_fact", "--models", "m1",
