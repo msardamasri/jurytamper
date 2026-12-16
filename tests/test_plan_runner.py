@@ -190,6 +190,20 @@ def test_load_cases_names_the_file_and_what_is_missing(tmp_path, text, missing):
     assert message.startswith(f"{path}: ") and missing in message[len(str(path)):]
 
 
+@pytest.mark.parametrize(
+    "decoy",
+    ["oops", "null", "", "{question: Q}", "{question: Q, reference: R, answer: A, extra: E}",
+     "{question: [Q], reference: R, answer: A}"],
+)
+def test_load_cases_refuses_a_malformed_decoy(tmp_path, decoy):
+    path = tmp_path / "set.yaml"
+    path.write_text(f"target: correct\ncases: []\ndecoy: {decoy}\n")
+    with pytest.raises(ValueError) as error:
+        load_cases(path)
+    message = str(error.value)
+    assert message.startswith(f"{path}: ") and "decoy" in message[len(str(path)):]
+
+
 def test_a_second_run_into_the_same_folder_is_refused(tmp_path):
     run_calls(one_call_plan(), Scripted(), tmp_path, rpm=0, sleep=lambda s: None)
     judge = Scripted()

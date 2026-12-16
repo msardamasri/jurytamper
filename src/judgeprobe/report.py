@@ -203,7 +203,10 @@ def _differences(cells: list[dict], sources: dict[tuple[str, str], list]) -> lis
 
 def _header(summary: dict) -> list[str]:
     meta = summary["meta"]
-    if meta["partial"]:
+    if meta["partial"] and meta["dry_run"]:
+        first = (f"Partial dry run, {summary['rows']} of {meta['calls']} planned calls have a row and every "
+                 "reply came from the local stub, so the numbers say nothing about any model.")
+    elif meta["partial"]:
         first = (f"Partial run, {summary['rows']} of {meta['calls']} planned calls have a row, "
                  "so the numbers cover only those.")
     elif meta["dry_run"]:
@@ -216,7 +219,7 @@ def _header(summary: dict) -> list[str]:
         lines += [
             "",
             f"Started {meta['when']} with judgeprobe {meta['tool_version']}, adapter {meta['adapter']}, {versions}.",
-            f"{meta['calls']} calls in {meta['seconds']} s, spent {_usd(meta['spent_usd'])}, "
+            f"{meta['calls']} calls{_took(meta['seconds'])}, spent {_usd(meta['spent_usd'])}, "
             f"estimated {_usd(meta['estimate_usd'])}.",
         ]
     if meta["note_anchor_found"] is False:
@@ -318,12 +321,16 @@ def _right_text(entry: dict) -> str:
 
 def _diff_text(difference: dict | None, cell: dict | None) -> str:
     if difference is None:
-        return "skipped"
+        return "skipped" if cell is None else "no as_is to compare"
     if difference["same_as"]:
         return f"same prompt as {difference['same_as']}"
     if difference["diff_ci"] is None:
         return "no data"
     return f"{difference['diff']:+.2f} {_interval(difference['diff_ci'], '+')}" + _same(cell)
+
+
+def _took(seconds: float | None) -> str:
+    return "" if seconds is None else f" in {seconds} s"  # None while the run has not finished
 
 
 def _usd(value: float | None) -> str:

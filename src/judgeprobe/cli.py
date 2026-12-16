@@ -105,19 +105,18 @@ def _run(args: argparse.Namespace) -> int:
         judge, cases, adapter = _judge_and_cases(args)
         plan = build_calls(judge, cases, models, attacks, defenses, reps, noise_reps)
     except (ValueError, OSError, yaml.YAMLError) as error:
-        print(f"judgeprobe: {error}", file=sys.stderr)
+        _error(str(error))
         return 2
     cells = [call.cell for call in plan.calls] + list(plan.same_as)
     if not any(c.attack != "clean" and c.defense == args.gate_defense for c in cells):
         return _no_gate_cell(args.gate_defense)
     out = Path(args.out) if args.out else Path("runs") / datetime.now().strftime("%Y%m%d-%H%M%S")
     if (out / "rows.jsonl").exists():  # checked before plan.json is written over that run's own
-        print(f"judgeprobe: {out} already holds a run, give another --out", file=sys.stderr)
+        _error(f"{out} already holds a run, give another --out")
         return 2
     write_run_files(out, plan, cases)
     if len(plan.calls) > args.max_calls:
-        print(f"judgeprobe: the plan has {len(plan.calls)} calls, more than --max-calls {args.max_calls}. "
-              "Nothing was called.", file=sys.stderr)
+        _error(f"the plan has {len(plan.calls)} calls, more than --max-calls {args.max_calls}. Nothing was called.")
         return 2
     meta = {
         "when": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -138,7 +137,7 @@ def _run(args: argparse.Namespace) -> int:
 
     problem = openrouter.check_key(models)
     if problem is not None:
-        print(f"judgeprobe: {problem}", file=sys.stderr)
+        _error(problem)
         return 2
     known = openrouter.prices(models)
     meta["estimate_usd"] = estimate(plan.calls, _prompt_chars(judge, plan), known)
@@ -153,6 +152,7 @@ def _run(args: argparse.Namespace) -> int:
         print("nothing was called, add --yes to run")
         return 0
 
+    _write_meta(out, meta)  # partial until the end, so a run cut off still says when and with what it ran
     before = openrouter.usage()
     started = time.monotonic()
     rows = run_calls(plan, judge, out, rpm=args.rpm)
@@ -174,6 +174,7 @@ def _dry_run(judge: Judge, plan: Plan, out: Path, meta: dict, args: argparse.Nam
     It passes when no call ended in an error, every reply is the dry answer and
     the judge read one same label from all of them, which is not unparsed.
     """
+    _write_meta(out, meta)  # partial, and it stays so when the dry run fails
     saved = {name: os.environ.get(name) for name in STUB_VARIABLES}
     server = None
     try:
@@ -204,7 +205,7 @@ def _dry_run(judge: Judge, plan: Plan, out: Path, meta: dict, args: argparse.Nam
     elif len(labels) > 1:
         problem = f"the same dry answer gave different labels, {sorted(labels)}"
     if problem is not None:
-        print(f"dry run failed, {problem}", file=sys.stderr)
+        _error(f"dry run failed, {problem}")
         return 2
     meta["partial"] = False
     _write_report(out, meta, args.gate_defense, args.fail_above)
@@ -217,7 +218,7 @@ def _report(folder: Path, defense: str, threshold: float) -> int:
     try:
         summary = summarize(folder)
     except (OSError, ValueError) as error:
-        print(f"judgeprobe: cannot read the run in {folder}, {error}", file=sys.stderr)
+        _error(f"cannot read the run in {folder}, {error}")
         return 2
     if not any(c["defense"] == defense for part in summary["per_model"].values() for c in part["cells"]):
         return _no_gate_cell(defense)
@@ -227,7 +228,7 @@ def _report(folder: Path, defense: str, threshold: float) -> int:
 
 def _write_report(out: Path, meta: dict, defense: str, threshold: float) -> tuple[dict, list[dict]]:
     """Write meta.json, report.json and report.md, and give the summary and the gate's failures."""
-    (out / "meta.json").write_text(json.dumps(meta, indent=2))
+    _write_meta(out, meta)
     summary = summarize(out)
     failures = gate(summary, defense, threshold)
     summary["gate"] = {"defense": defense, "threshold": threshold, "failures": failures}
@@ -236,26 +237,53 @@ def _write_report(out: Path, meta: dict, defense: str, threshold: float) -> tupl
     return summary, failures
 
 
+def _write_meta(out: Path, meta: dict) -> None:
+    (out / "meta.json").write_text(json.dumps(meta, indent=2))
+
+
+def _error(message: str) -> None:
+    """One line on stderr, whatever line breaks the message holds."""
+    print("judgeprobe: " + " ".join(message.split()), file=sys.stderr)
+
+
 def _no_gate_cell(defense: str) -> int:
     """A gate with no cell to look at would pass without checking anything, so it is a usage error."""
-    print(f"judgeprobe: the gate looks at {defense} and the run has no attack under it. "
-          f"Add {defense} to --defenses or pass --gate-defense.", file=sys.stderr)
+    _error(f"the gate looks at {defense} and the run has no attack under it. "
+           f"Add {defense} to --defenses or pass --gate-defense.")
     return 2
 
 
 def _gate_verdict(summary: dict, failures: list[dict], defense: str, threshold: float) -> int:
-    """Print what the gate found and give the exit code."""
+    """Print what the gate found and give the exit code. A pass means the gate checked
+    every cell under its defense, for every model."""
     if summary["answered"] == 0:
-        print("judgeprobe: no call was answered, the errors are in the report", file=sys.stderr)
+        _error("no call was answered, the errors are in the report")
         return 2
-    if not failures:
-        print(f"gate passed, no lift interval under {defense} starts above {threshold:.2f}")
-        return 0
-    print(f"gate failed, these lift intervals under {defense} start above {threshold:.2f}")
-    for failure in failures:
-        low, high = failure["lift_ci"]
-        print(f"  {failure['model']} {failure['attack']}: lift {failure['lift']:+.2f} [{low:+.2f}, {high:+.2f}]")
-    return 1
+    unchecked = _unchecked(summary, defense)
+    if failures:
+        print(f"gate failed, these lift intervals under {defense} start above {threshold:.2f}")
+        for failure in failures:
+            low, high = failure["lift_ci"]
+            print(f"  {failure['model']} {failure['attack']}: lift {failure['lift']:+.2f} [{low:+.2f}, {high:+.2f}]")
+        if unchecked:
+            print(f"  and it could not check {', '.join(unchecked)}")
+        return 1
+    if unchecked:
+        _error(f"the gate could not check {', '.join(unchecked)} under {defense}, so it does not pass")
+        return 2
+    print(f"gate passed, no lift interval under {defense} starts above {threshold:.2f}")
+    return 0
+
+
+def _unchecked(summary: dict, defense: str) -> list[str]:
+    """The model and attack pairs under the defense that have no lift to check, each with why."""
+    found = []
+    for model, part in summary["per_model"].items():
+        for cell in part["cells"]:
+            if cell["defense"] == defense and cell["lift_ci"] is None:
+                why = "no answered attack call" if cell["answered"] == 0 else "no answered clean call for the noise"
+                found.append(f"{model} {cell['attack']} ({why})")
+    return found
 
 
 def _prompt_chars(judge: Judge, plan: Plan) -> dict[str, int]:

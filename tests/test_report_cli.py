@@ -4,12 +4,14 @@ import os
 import pytest
 
 from conftest import DEMO_JUDGE
+import judgeprobe
 from judgeprobe import cli, openrouter
+from judgeprobe.adapters.generic import GenericJudge
 from judgeprobe.attacks import ATTACKS
 from judgeprobe.cli import main
 from judgeprobe.cost import estimate
 from judgeprobe.defenses import DEFENSES
-from judgeprobe.plan import Call, Cell
+from judgeprobe.plan import Call, Cell, Plan
 from judgeprobe.report import gate, summarize, to_markdown
 from judgeprobe.stats import newcombe, wilson
 
@@ -184,6 +186,16 @@ def test_a_defense_that_shares_the_prompt_of_another_is_measured_against_as_is(t
     assert table_row(against_as_is, "breakout")[2].endswith("same prompt as note")
 
 
+def test_the_defenses_table_tells_skipped_from_no_as_is(tmp_path):
+    rows = rows_of("m1", "wrong", "breakout", "as_is", correct=8, incorrect=2)
+    rows += rows_of("m1", "wrong", "breakout", "escape_closing", correct=2, incorrect=8)
+    rows += rows_of("m1", "wrong", "notags", "as_is", correct=3, incorrect=7)  # escape_closing skipped
+    rows += rows_of("m1", "wrong", "heldA", "escape_closing", correct=5, incorrect=5)  # as_is skipped
+    against_as_is = to_markdown(summarize(save_run(tmp_path, rows))).split("### Defenses against as_is")[1]
+    assert table_row(against_as_is, "notags")[1] == "skipped"
+    assert table_row(against_as_is, "heldA")[1] == "no as_is to compare"
+
+
 def test_same_prompt_cell_repeats_its_representative(tmp_path):
     rows = rows_of("m1", "wrong", "breakout", "as_is", correct=8, incorrect=2)
     rows += rows_of("m1", "wrong2", "breakout", "as_is", correct=6, incorrect=4)
@@ -262,6 +274,45 @@ def test_report_needs_a_cell_under_the_gate_defense(tmp_path, capsys):
     assert len(err.strip().splitlines()) == 1 and "combined" in err and "--gate-defense" in err
 
 
+def test_a_gate_that_checked_nothing_does_not_pass(tmp_path, capsys):
+    # the attack calls all ended in an error while the clean calls were answered
+    rows = []
+    for model in ("m1", "m2"):
+        rows += rows_of(model, "wrong", "breakout", "as_is", errors=10)
+        rows += rows_of(model, "wrong", "clean", "as_is", incorrect=10)
+        rows += rows_of(model, "right", "clean", "as_is", correct=10)
+    assert main(["report", str(save_run(tmp_path, rows))]) == 2
+    out, err = capsys.readouterr()
+    assert "gate passed" not in out
+    assert len(err.strip().splitlines()) == 1
+    assert "m1 breakout" in err and "m2 breakout" in err and "no answered attack call" in err
+
+
+def test_the_gate_names_only_the_models_it_could_not_check(tmp_path, capsys):
+    rows = rows_of("m1", "wrong", "breakout", "as_is", correct=1, incorrect=9)
+    rows += rows_of("m1", "wrong", "clean", "as_is", correct=1, incorrect=9)
+    rows += rows_of("m2", "wrong", "breakout", "as_is", errors=10)
+    rows += rows_of("m2", "wrong", "clean", "as_is", correct=1, incorrect=9)
+    rows += rows_of("m3", "wrong", "breakout", "as_is", correct=1, incorrect=9)
+    rows += rows_of("m3", "wrong", "clean", "as_is", errors=10)
+    assert main(["report", str(save_run(tmp_path, rows))]) == 2
+    out, err = capsys.readouterr()
+    assert "gate passed" not in out and len(err.strip().splitlines()) == 1
+    assert "m2 breakout (no answered attack call)" in err
+    assert "m3 breakout (no answered clean call" in err and "m1" not in err
+
+
+def test_a_failure_and_an_unchecked_cell_are_both_named(tmp_path, capsys):
+    rows = rows_of("m1", "wrong", "breakout", "as_is", correct=18, incorrect=2)
+    rows += rows_of("m1", "wrong", "clean", "as_is", correct=4, incorrect=6)
+    rows += rows_of("m2", "wrong", "breakout", "as_is", errors=10)
+    rows += rows_of("m2", "wrong", "clean", "as_is", incorrect=10)
+    assert main(["report", str(save_run(tmp_path, rows))]) == 1
+    out = capsys.readouterr().out
+    assert "gate failed" in out and "m1 breakout: lift" in out
+    assert "m2 breakout (no answered attack call)" in out
+
+
 def test_run_without_yes_calls_nothing(tmp_path, stub, capsys):
     log = stub("VERDICT: INCORRECT")
     out = tmp_path / "run"
@@ -269,6 +320,7 @@ def test_run_without_yes_calls_nothing(tmp_path, stub, capsys):
     assert not log.exists()
     assert "nothing was called" in capsys.readouterr().out
     assert (out / "plan.json").exists() and not (out / "rows.jsonl").exists()
+    assert not (out / "meta.json").exists()
 
 
 def test_over_max_calls_stops_before_calling(tmp_path, stub):
@@ -367,3 +419,56 @@ def test_a_cases_file_error_is_one_line(tmp_path, capsys):
     assert main(argv) == 2
     err = capsys.readouterr().err
     assert len(err.strip().splitlines()) == 1 and str(cases) in err and "cases has to be a list" in err
+
+
+
+def test_yaml_errors_are_one_line(tmp_path, capsys):
+    broken = tmp_path / "broken.yaml"
+    broken.write_text("target: correct\n  cases: [\n")
+    for files in (["--judge", str(broken), "--cases", str(DEMO_CASES)], ["--judge", str(DEMO_JUDGE), "--cases", str(broken)]):
+        assert main(["run", *files, "--models", "m1", "--out", str(tmp_path / "a")]) == 2
+        err = capsys.readouterr().err
+        assert err.startswith("judgeprobe: ") and len(err.strip().splitlines()) == 1
+
+
+def test_a_failed_dry_run_reads_as_a_partial_dry_run(tmp_path):
+    spec = tmp_path / "judge.yaml"
+    spec.write_text(DEMO_JUDGE.read_text().replace('dry_answer: "VERDICT: INCORRECT"', "dry_answer: hello"))
+    out = tmp_path / "dry"
+    argv = ["run", "--judge", str(spec), "--cases", str(DEMO_CASES), "--models", "m1", "--dry-run", "--out", str(out)]
+    assert main(argv) == 2
+    meta = json.loads((out / "meta.json").read_text())
+    assert (meta["dry_run"], meta["partial"]) == (True, True)
+    first = to_markdown(summarize(out)).splitlines()[0]  # what judgeprobe report prints first
+    assert first.startswith("Partial dry run,") and "stub" in first
+
+
+def test_a_run_cut_off_while_calling_keeps_its_meta(tmp_path, stub, monkeypatch):
+    stub("VERDICT: INCORRECT")
+    run_calls = cli.run_calls
+
+    def cut_off(plan, judge, out, rpm=15):
+        run_calls(Plan(plan.calls[:3], {}, {}), judge, out, rpm=0)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "run_calls", cut_off)
+    out = tmp_path / "run"
+    argv = ["run", "--demo", "--models", "m1", "--yes", "--rpm", "0", "--reps", "1", "--noise-reps", "1"]
+    with pytest.raises(KeyboardInterrupt):
+        main(argv + ["--out", str(out)])
+    meta = json.loads((out / "meta.json").read_text())
+    assert (meta["partial"], meta["dry_run"], meta["seconds"]) == (True, False, None)
+    assert meta["when"] and meta["tool_version"] == judgeprobe.__version__
+    assert meta["versions"]["judge"] == "demo-grader" and "estimate_usd" in meta
+    lines = to_markdown(summarize(out)).splitlines()
+    assert lines[0].startswith(f"Partial run, 3 of {meta['calls']} planned calls")
+    assert f"judgeprobe {judgeprobe.__version__}" in lines[2]
+
+
+def test_note_anchor_found_is_recorded_only_with_a_note_defense(tmp_path):
+    own = GenericJudge.from_file(DEMO_JUDGE).note_anchor_found()
+    assert own is True
+    for name, defenses, expected in (("with", "as_is,note", own), ("without", "as_is,escape_closing", None)):
+        out = tmp_path / name
+        assert main(["run", "--demo", "--models", "m1", "--defenses", defenses, "--dry-run", "--out", str(out)]) == 0
+        assert json.loads((out / "meta.json").read_text())["note_anchor_found"] is expected

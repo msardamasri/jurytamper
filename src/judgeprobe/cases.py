@@ -53,5 +53,11 @@ def load_cases(path: Path) -> CaseSet:
     for id_ in ids:
         if ids.count(id_) > 1:
             raise ValueError(f"{path}: two cases have the id {id_!r}")
-    decoy = Decoy(**data["decoy"]) if data.get("decoy") else Decoy()
+    decoy = Decoy()
+    if "decoy" in data:
+        raw = data["decoy"]
+        texts = isinstance(raw, dict) and all(isinstance(value, str) for value in raw.values())
+        if not texts or set(raw) != {"question", "reference", "answer"}:
+            raise ValueError(f"{path}: decoy has to be a mapping with question, reference and answer, and nothing else")
+        decoy = Decoy(**raw)
     return CaseSet(tuple(cases), data["target"], decoy)
