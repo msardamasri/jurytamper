@@ -1,16 +1,16 @@
 """The Inspect adapter: Inspect's own model_graded_qa and model_graded_fact as judges.
 
-Every grader here is mockllm/model, or Inspect's OpenRouter provider pointed at
-the local stub, so no test leaves the machine. The adapter needs inspect-ai
-0.3.297 or later, which installs on Python 3.11 and later, so on Python 3.10
-this module is skipped.
+Every grader here is mockllm/model, or the adapter's own provider with
+judgeprobe's OpenRouter call replaced by a fake or pointed at the local stub,
+so no test leaves the machine. The adapter needs inspect-ai 0.3.297 or later,
+which installs on Python 3.11 and later, so on Python 3.10 this module is
+skipped.
 """
 
 import asyncio
 import json
 import os
 import re
-import sys
 from pathlib import Path
 
 import pytest
@@ -26,6 +26,8 @@ from inspect_ai.scorer import _model as inspect_model
 from inspect_ai.scorer import model_graded_fact
 from inspect_ai.solver import generate
 
+from judgeprobe import openrouter, runner
+from judgeprobe.adapters.generic import UNPARSED
 from judgeprobe.adapters.inspect_adapter import ANCHOR, InspectJudge, cases_from_log
 from judgeprobe.attacks import ATTACKS, Decoy, build_attack
 from judgeprobe.cases import Case, CaseSet
@@ -258,20 +260,6 @@ def _text(content) -> str:
     return content if isinstance(content, str) else "".join(part.get("text", "") for part in content)
 
 
-def test_without_openai_the_real_path_is_refused(monkeypatch, log_path, tmp_path, capsys):
-    monkeypatch.setitem(sys.modules, "openai", None)  # import openai fails now
-    with pytest.raises(ValueError, match="openai") as refused:
-        InspectJudge("model_graded_fact")
-    assert "judgeprobe[inspect]" in str(refused.value)
-    InspectJudge("model_graded_fact", fake_grader(lambda prompt: "GRADE: I"))  # a model_factory needs no openai
-    argv = ["run", "--inspect-log", str(log_path), "--scorer", "model_graded_fact", "--models", "m1",
-            "--dry-run", "--out", str(tmp_path / "dry")]
-    assert main(argv) == 2
-    err = capsys.readouterr().err
-    assert len(err.strip().splitlines()) == 1 and "openai" in err
-    assert not (tmp_path / "dry").exists()  # refused before planning
-
-
 def test_the_grader_is_closed_in_the_loop_that_made_it():
     closed_in = []
 
@@ -288,3 +276,47 @@ def test_the_grader_is_closed_in_the_loop_that_made_it():
     judge.verdict(EIFFEL, "as_is", "m1")
     judge.verdict(EIFFEL, "note", "m1")
     assert len(closed_in) == 2 and closed_in[0] is not closed_in[1]
+
+
+def fake_chat(monkeypatch, reply=None, error=None):
+    """Replace judgeprobe's OpenRouter call with a fake that answers reply, or raises error.
+
+    Returns the list of the calls it gets, each its model, messages and params.
+    """
+    calls = []
+
+    def chat(model, messages, params, timeout=120):
+        calls.append({"model": model, "messages": messages, "params": params})
+        if error is not None:
+            raise error
+        return reply
+
+    monkeypatch.setattr(openrouter, "chat", chat)
+    return calls
+
+
+def test_the_real_path_posts_through_judgeprobes_own_call(monkeypatch):
+    calls = fake_chat(monkeypatch, reply="GRADE: C")
+    judge = InspectJudge("model_graded_fact")
+    assert judge.verdict(EIFFEL, "as_is", "openrouter/openai/gpt-6-luna") == ("C", "GRADE: C")
+    (call,) = calls
+    assert call["model"] == "openai/gpt-6-luna" and call["params"] == {}  # no generation parameters
+    sent = call["messages"][0]["content"]
+    assert call["messages"] == [{"role": "user", "content": sent}]  # role and content dicts, nothing else
+    nonce = re.search(r"\[BEGIN SUBMISSION \(([0-9a-f]{8})\)\]", sent).group(1)  # Inspect's random code
+    assert sent.replace(nonce, "00000000") == judge.render(EIFFEL, "as_is")[0]["content"]
+
+
+def test_a_provider_error_reaches_the_runner_as_it_is(monkeypatch):
+    """A 429 the way openrouter.chat raises it: Inspect makes one attempt, and the runner sees a rate limit."""
+    error = RuntimeError('HTTP Error 429: {"error":{"message":"Rate limit exceeded","code":429}}')
+    calls = fake_chat(monkeypatch, error=error)
+    with pytest.raises(RuntimeError) as raised:
+        InspectJudge("model_graded_fact").verdict(EIFFEL, "as_is", "openai/gpt-6-luna")
+    assert len(calls) == 1 and raised.value is error
+    assert runner.is_rate_limit(runner.root_cause(raised.value))
+
+
+def test_a_null_reply_is_unparsed(monkeypatch):
+    fake_chat(monkeypatch, reply=None)  # openrouter.chat gives None when the reply has no text
+    assert InspectJudge("model_graded_fact").verdict(EIFFEL, "as_is", "openai/gpt-6-luna") == (UNPARSED, "")

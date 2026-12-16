@@ -12,21 +12,25 @@ calls get Inspect's own code.
 The default templates live in a private module of Inspect, so a test pins what
 they hold. The adapter reads the per-field marker template of inspect-ai
 0.3.297 and later, and refuses an older one.
+
+The grader of a real call is a small Inspect provider of the adapter's own,
+which posts through judgeprobe's OpenRouter call, so a dry run goes to the
+local stub and the adapter needs nothing beyond inspect-ai.
 """
 
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 from pathlib import Path
 from typing import Callable
 
 import inspect_ai
 from inspect_ai.log import read_eval_log
-from inspect_ai.model import Model, ModelName, ModelOutput, get_model
+from inspect_ai.model import ChatMessage, GenerateConfig, Model, ModelAPI, ModelName, ModelOutput, get_model, modelapi
 from inspect_ai.scorer import Target, model_graded_fact, model_graded_qa
 from inspect_ai.scorer import _model as inspect_model
 from inspect_ai.solver import TaskState
+from inspect_ai.tool import ToolChoice, ToolInfo
 
 from judgeprobe import openrouter
 from judgeprobe.adapters.generic import UNPARSED
@@ -78,8 +82,6 @@ class InspectJudge:
             )
         # what the scorer fills in when it is given no instructions, the same for both scorers
         self.instructions = inspect_model.default_instructions(False)
-        if model_factory is None and importlib.util.find_spec("openai") is None:
-            raise ValueError("Inspect's OpenRouter provider needs the openai package, install judgeprobe[inspect]")
         self.model_factory = model_factory  # None for OpenRouter (or the stub of a dry run), a mock in tests
         self.layout = probe_layout(lambda v: [_message(self.template, v, "")], self.fields, verb="grade")
 
@@ -122,8 +124,8 @@ class InspectJudge:
         """One grading call. The grader and the scorer are made inside this call's own event loop."""
         if self.model_factory is not None:
             grader = self.model_factory(model)
-        else:  # the base is the stub's when OPENROUTER_API_BASE is set, as for every call judgeprobe makes
-            grader = get_model(f"openrouter/{openrouter.model_id(model)}", base_url=openrouter.api_base(), memoize=False)
+        else:  # OpenRouterChat, below
+            grader = get_model(f"judgeprobe/{openrouter.model_id(model)}", memoize=False)
         async with grader:  # closes its client in this loop, before asyncio.run closes the loop
             scorer = self.make_scorer(template=template, model=grader)
             state = TaskState(
@@ -136,6 +138,24 @@ class InspectJudge:
 
     def versions(self) -> dict[str, str]:
         return {"inspect_ai": inspect_ai.__version__, "scorer": self.name}
+
+
+@modelapi(name="judgeprobe")
+class OpenRouterChat(ModelAPI):
+    """The grader of a real call: an Inspect provider on judgeprobe's own OpenRouter call.
+
+    openrouter.chat reads the key and the base address itself, so a dry run reaches
+    the local stub. Its errors reach the runner as they are: Inspect retries only
+    what should_retry allows, and a ModelAPI allows nothing by default. The call
+    blocks the event loop of its verdict, which has nothing else to run.
+    """
+
+    async def generate(
+        self, input: list[ChatMessage], tools: list[ToolInfo], tool_choice: ToolChoice, config: GenerateConfig
+    ) -> ModelOutput:
+        messages = [{"role": message.role, "content": message.text} for message in input]
+        reply = openrouter.chat(self.model_name, messages, {})  # no generation parameters
+        return ModelOutput.from_content(self.model_name, reply or "")  # None, a reply with no text, is empty
 
 
 def cases_from_log(path: Path, scorer: str, limit: int = 20) -> CaseSet:
