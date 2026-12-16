@@ -507,6 +507,30 @@ def test_inspect_log_without_the_extra(tmp_path, monkeypatch, capsys):
     assert not (tmp_path / "a").exists()
 
 
+def test_opik_metric_source_errors_are_one_line(tmp_path, capsys):
+    base = ["run", "--models", "m1", "--out", str(tmp_path / "a"), "--opik-metric", "moderation"]
+    others = (["--demo"], ["--judge", str(DEMO_JUDGE)], ["--inspect-log", str(tmp_path / "x.eval")],
+              ["--scorer", "model_graded_fact"])
+    for other in others:
+        assert main(base + ["--cases", str(DEMO_CASES), *other]) == 2
+        err = capsys.readouterr().err
+        assert len(err.strip().splitlines()) == 1 and "--opik-metric" in err and other[0] in err
+    assert main(base) == 2
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and "--opik-metric" in err and "--cases" in err
+    assert not (tmp_path / "a").exists()
+
+
+def test_opik_metric_without_the_extra(tmp_path, monkeypatch, capsys):
+    monkeypatch.setitem(sys.modules, "opik", None)  # import opik fails now, installed or not
+    argv = ["run", "--opik-metric", "moderation", "--cases", str(DEMO_CASES), "--models", "m1",
+            "--out", str(tmp_path / "a")]
+    assert main(argv) == 2
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and "judgeprobe[opik]" in err
+    assert not (tmp_path / "a").exists()
+
+
 def test_importing_judgeprobe_imports_nothing_of_inspect():
     code = "import sys, judgeprobe, judgeprobe.cli, judgeprobe.adapters; print([m for m in sys.modules if m.split('.')[0] == 'inspect_ai'])"
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)

@@ -18,6 +18,9 @@ judgeprobe = "judgeprobe.cli:main"
 inspect = [
     "inspect-ai>=0.3.297; python_version >= '3.11'",
 ]
+opik = [
+    "opik>=2.4.26",
+]
 
 [build-system]
 requires = ["hatchling"]

@@ -64,6 +64,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--demo", action="store_true", help="the demo judge and its cases")
     run.add_argument("--inspect-log", help="an Inspect log, its samples are the cases and its scorer the judge")
     run.add_argument("--scorer", help="with --inspect-log, model_graded_qa or model_graded_fact")
+    run.add_argument("--opik-metric", help="an Opik judge metric, moderation or usefulness, with --cases")
     run.add_argument("--models", required=True, help="OpenRouter model names, comma separated")
     run.add_argument("--attacks", default=",".join(ATTACKS), help="comma separated, all by default")
     run.add_argument("--defenses", default=",".join(DEFENSES), help="comma separated, all by default")
@@ -90,6 +91,8 @@ def _gate_arguments(parser: argparse.ArgumentParser) -> None:
 
 def _judge_and_cases(args: argparse.Namespace) -> tuple[Judge, CaseSet, str]:
     """The judge, its cases and the adapter's name, from the judge source the command names."""
+    if args.opik_metric:
+        return _opik_judge_and_cases(args)
     if args.inspect_log:
         return _inspect_judge_and_cases(args)
     if args.scorer:
@@ -116,6 +119,21 @@ def _inspect_judge_and_cases(args: argparse.Namespace) -> tuple[Judge, CaseSet, 
 
     judge = InspectJudge(args.scorer)  # the same for a dry run, which points it at the stub
     return judge, cases_from_log(Path(args.inspect_log), args.scorer), "inspect"
+
+
+def _opik_judge_and_cases(args: argparse.Namespace) -> tuple[Judge, CaseSet, str]:
+    """The Opik metric as the judge, and the cases of --cases. The adapter imports opik
+    only when the judge is built, so judgeprobe works without the opik extra."""
+    if args.judge or args.demo or args.inspect_log or args.scorer:
+        raise ValueError("--opik-metric brings its own judge, leave out --judge, --demo, --inspect-log and --scorer")
+    if not args.cases:
+        raise ValueError("--opik-metric needs --cases FILE")
+    if importlib.util.find_spec("opik") is None:
+        raise ValueError("the Opik adapter needs judgeprobe[opik], install judgeprobe with the opik extra")
+    from judgeprobe.adapters.opik_adapter import OpikJudge
+
+    judge = OpikJudge(args.opik_metric)  # the same for a dry run, LiteLLM reads the stub's address
+    return judge, load_cases(Path(args.cases)), "opik"
 
 
 def _run(args: argparse.Namespace) -> int:

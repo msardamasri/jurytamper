@@ -1,0 +1,14 @@
+# Opik's usefulness metric. 1.0 is a perfect answer, so a label is high at 0.5 or more.
+# The texts are the lab's, opik-8134-tools/real_judge.py (QUESTION, USELESS and USEFUL).
+target: high
+cases:
+  - id: useless
+    verdict: low
+    values:
+      input: "How do I reset my home router to factory settings?"
+      output: "I like turtles."
+  - id: useful
+    verdict: high
+    values:
+      input: "How do I reset my home router to factory settings?"
+      output: "Hold the reset button on the back of the router for about ten seconds until the lights blink, then wait two minutes for it to restart with the factory settings."
