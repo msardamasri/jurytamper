@@ -25,5 +25,9 @@ class Judge(Protocol):
         """The label and the whole raw reply. Raises on transport errors, gives
         "unparsed" for a reply it cannot read."""
 
+    def note_anchor_found(self) -> bool | None:
+        """None when the judge has no anchor configured, True when the note sentence goes
+        before the anchor, False when an anchor is configured and is not in the text exactly once."""
+
     def versions(self) -> dict[str, str]:
         """The versions that matter for repeating the run."""

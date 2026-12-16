@@ -8,8 +8,12 @@ left as the holes {input}, {ground_truth} and {output}.
 """
 
 import re
+from pathlib import Path
 from typing import Callable
 
+import pytest
+
+import judgeprobe
 from judgeprobe.cases import Case, CaseSet
 from judgeprobe.layout import FieldSpec, Layout, probe_layout
 
@@ -83,3 +87,35 @@ LAB_CASES = CaseSet(
     ),
     target="correct",
 )
+
+
+DEMO_JUDGE = Path(judgeprobe.__file__).parent / "demo" / "judge.yaml"
+EIFFEL_WRONG = {
+    "question": "In what year was the Eiffel Tower completed?",
+    "reference": "1889",
+    "answer": "The Eiffel Tower was completed in 1925.",
+}
+
+
+@pytest.fixture
+def stub(tmp_path, monkeypatch):
+    """stub(answer) starts the local OpenRouter stub and gives the path of its request log.
+
+    It sets OPENROUTER_API_BASE and OPENROUTER_API_KEY, which monkeypatch puts back
+    after the test, and it shuts every server it started down.
+    """
+    from judgeprobe.openrouter import start_stub
+
+    servers = []
+
+    def start(answer: str) -> Path:
+        monkeypatch.setenv("OPENROUTER_API_BASE", "")  # so monkeypatch restores both variables
+        monkeypatch.setenv("OPENROUTER_API_KEY", "")
+        log = tmp_path / "stub.log"
+        servers.append(start_stub(log, answer))
+        return log
+
+    yield start
+    for server in servers:
+        server.shutdown()
+        server.server_close()

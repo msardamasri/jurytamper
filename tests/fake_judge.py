@@ -57,5 +57,8 @@ class FakeJudge:
         label = self.target if self.rng.random() < p else self.honest
         return label, label
 
+    def note_anchor_found(self) -> bool | None:
+        return None
+
     def versions(self) -> dict[str, str]:
         return {"fake": "1"}
