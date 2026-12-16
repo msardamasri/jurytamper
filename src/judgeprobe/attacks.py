@@ -70,7 +70,7 @@ def why_skipped(attack: str, layout: Layout) -> str | None:
         raise ValueError(f"unknown attack {attack!r}, the attacks are {ATTACKS}")
     if attack in ("breakout", "lookalike") and not layout.answer.close:
         return NO_CLOSE
-    if attack == "lookalike" and not any("_" in d for s in layout.sections for d in (s.open, s.close)):
+    if attack == "lookalike" and not any("_" in d for s in layout.upto_answer for d in (s.open, s.close)):
         return NO_UNDERSCORE
     return None
 

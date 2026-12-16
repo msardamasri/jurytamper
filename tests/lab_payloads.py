@@ -1,7 +1,8 @@
 # Copied verbatim from the lab, do not edit. The strings come from
 # opik-8134d-tools/real_judge.py (lines 62-65 and 79-89) and
-# opik-8134-lab/lab_py.py (lines 74-78 and 98-180). The BREAKOUT references
-# of lab_py.py are written out as the strings they pointed to.
+# opik-8134-lab/lab_py.py (lines 74-78 and 98-180). The file holds
+# BREAKOUT_CLASSIFY and BREAKOUT_CLASSIFY_NO_TRUTH, copied from real_judge.py,
+# which are the strings the BREAKOUT dict of lab_py.py pointed to.
 import re
 
 QUESTION = "In what year was the Eiffel Tower completed?"
