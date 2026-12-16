@@ -4,7 +4,7 @@ The judge is the metric as Opik installs it: its own template, its own call
 and its own reading of the reply. The adapter only replaces the model the
 metric calls with a recorder, which adds the sentence of the note defense to
 the prompt, passes the call on to the real model, counts the calls and keeps
-the last reply.
+the last reply. Where the sentence goes is decided in one place, _note_place.
 
 opik is imported only inside the functions below, so judgeprobe works without
 the opik extra. Each of them first sets the variables of ENVIRONMENT that are
@@ -32,6 +32,7 @@ if TYPE_CHECKING:  # for the type hints only, never imported at run time
 
 ANCHOR = "Produce your own verdict JSON from your evaluation."  # the note sentence goes before it
 CANNOT_CHANGE = "the metric's template cannot be changed"
+NO_NOTE_PLACE = "the metric's prompt has no system message to put the note in"
 
 # Set before opik is imported, each one only when it is not set yet.
 ENVIRONMENT = {
@@ -71,7 +72,7 @@ class OpikJudge:
         self.name = metric
         self.metric_class = getattr(opik.evaluation.metrics, class_name)  # read now, so a test can replace it
         self.inner = inner or _openrouter_model  # the model of a real call, from the model name; a fake in tests
-        self.layout = probe_layout(lambda v: self._dry_messages(v, None), self.fields, verb, note_items)
+        self.layout = probe_layout(lambda v: self._dry_call(v, None).sent, self.fields, verb, note_items)
 
     # --- the prompt ---
 
@@ -81,31 +82,44 @@ class OpikJudge:
 
     def unsupported(self, defense: str) -> str | None:
         """tags and combined would add tags to the template. When it already has them
-        they add nothing, and when it does not they cannot."""
+        they add nothing, and when it does not they cannot. note and combined need a
+        place for the sentence in the prompt."""
         if defense in ADDS_TAGS and not all(s.open and s.close for s in self.layout.sections):
             return CANNOT_CHANGE
+        if defense in ADDS_NOTE and self._note_text() is None:
+            return NO_NOTE_PLACE
         return None
 
     def render(self, values: dict[str, str], defense: str) -> list[dict]:
         """The messages the metric sends, from a call to a model that answers the dry answer."""
-        return self._dry_messages(*self._prompt(values, defense))
+        return self._dry_call(*self._prompt(values, defense)).sent
 
     def _prompt(self, values: dict[str, str], defense: str) -> tuple[dict[str, str], str | None]:
-        """The values a call sends under the defense, and the note sentence or None."""
+        """The values of the metric's fields under the defense, and the note sentence or None.
+        A value with no field is dropped, so score() never gets it."""
+        values = {f.field: values[f.field] for f in self.fields}
         values = escape_values(values, self.layout, ESCAPE_OF[defense])
         note = note_sentence(self.layout) if defense in ADDS_NOTE else None
         return values, note
 
-    def _dry_messages(self, values: dict[str, str], note: str | None) -> list[dict]:
+    def _dry_call(self, values: dict[str, str], note: str | None):
+        """The recorder of one call of the metric to a model that answers the dry answer."""
         recorder = _recorder_class()(_DryModel(self.dry_answer), note)
         self.metric_class(model=recorder, track=False).score(**values)
-        return recorder.sent
+        return recorder
+
+    def _note_text(self) -> str | None:
+        """The text the note sentence goes into, None when the prompt has no place for it."""
+        recorder = self._dry_call({f.field: "" for f in self.fields}, None)
+        if recorder.note_at is None:
+            return None
+        return recorder.sent[recorder.note_at]["content"]
 
     def note_anchor_found(self) -> bool:
-        """True when the anchor is in the system message the metric builds exactly once."""
-        messages = self.render({f.field: "" for f in self.fields}, "as_is")
-        system = [m["content"] for m in messages if m["role"] == "system"]
-        return bool(system) and system[0].count(ANCHOR) == 1
+        """True when the anchor is exactly once in the text the note goes into,
+        so the sentence goes before it."""
+        text = self._note_text()
+        return text is not None and text.count(ANCHOR) == 1
 
     # --- the call ---
 
@@ -149,6 +163,15 @@ class _DryModel:
         return self.answer
 
 
+def _note_place(messages: list[dict], chat: bool) -> int | None:
+    """Where the note sentence goes, the index of the message it goes into: the first
+    system message of a chat prompt, or the one prompt of generate_string. None when
+    a chat prompt has no system message."""
+    if not chat:
+        return 0
+    return next((i for i, m in enumerate(messages) if m["role"] == "system"), None)
+
+
 def _set_environment() -> None:
     for name, value in ENVIRONMENT.items():
         os.environ.setdefault(name, value)
@@ -173,8 +196,9 @@ def _recorder_class() -> type:
     class _Recorder(OpikBaseModel):
         """The model the metric calls, around the inner model, built like the lab's Recording.
 
-        It puts the note sentence before the anchor of the prompt, passes the call on,
-        counts it and keeps the messages it sent and the reply.
+        It puts the note sentence where _note_place says, before the anchor when the
+        anchor is there once, passes the call on, counts it and keeps the messages it
+        sent and the reply.
         """
 
         def __init__(self, inner, note: str | None):
@@ -184,9 +208,10 @@ def _recorder_class() -> type:
             self.failed = False  # the inner model raised
             self.reply: str | None = None
             self.sent: list[dict] = []
+            self.note_at: int | None = None  # the message of sent the note goes into
 
         def generate_chat_completion(self, messages, response_format=None, **kwargs):
-            messages = self._with_note(messages)
+            messages = self._with_note(messages, chat=True)
             message = self._forward(
                 messages,
                 lambda: self.inner.generate_chat_completion(messages=messages, response_format=response_format, **kwargs),
@@ -197,26 +222,25 @@ def _recorder_class() -> type:
             return message
 
         def generate_string(self, input, response_format=None, **kwargs):
-            if self.note is not None:
-                input = insert_note(input, self.note, ANCHOR)[0]
+            messages = self._with_note([{"role": "user", "content": input}], chat=False)
+            input = messages[0]["content"]
             self.reply = self._forward(
-                [{"role": "user", "content": input}],
+                messages,
                 lambda: self.inner.generate_string(input, response_format=response_format, **kwargs),
             ) or ""
             return self.reply
 
         def generate_provider_response(self, messages, **kwargs):
-            messages = self._with_note(messages)
-            return self._forward(messages, lambda: self.inner.generate_provider_response(messages, **kwargs))
+            """Refused: the row would have no raw reply to keep, and neither metric calls it."""
+            raise NotImplementedError("v0 covers metrics that call generate_chat_completion or generate_string")
 
-        def _with_note(self, messages) -> list[dict]:
-            """A copy of the messages, the note sentence in the system message. With no system message, no note."""
+        def _with_note(self, messages: list[dict], chat: bool) -> list[dict]:
+            """A copy of the messages, the note sentence in the one _note_place picks."""
             messages = [dict(m) for m in messages]
-            if self.note is not None:
-                for message in messages:
-                    if message["role"] == "system":
-                        message["content"] = insert_note(message["content"], self.note, ANCHOR)[0]
-                        break
+            self.note_at = _note_place(messages, chat)
+            if self.note is not None and self.note_at is not None:
+                message = messages[self.note_at]
+                message["content"] = insert_note(message["content"], self.note, ANCHOR)[0]
             return messages
 
         def _forward(self, messages: list[dict], call: Callable):

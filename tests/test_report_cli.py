@@ -507,6 +507,21 @@ def test_inspect_log_without_the_extra(tmp_path, monkeypatch, capsys):
     assert not (tmp_path / "a").exists()
 
 
+def test_a_case_without_a_value_for_a_field_of_the_judge_is_one_line(tmp_path, capsys):
+    cases = tmp_path / "cases.yaml"
+    cases.write_text(json.dumps({"target": "correct", "cases": [
+        {"id": "no-reference", "verdict": "incorrect", "values": {"question": "Q", "answer": "WRONG"}},
+        {"id": "full", "verdict": "correct", "values": {"question": "Q", "reference": "R", "answer": "RIGHT"}},
+    ]}))  # JSON is YAML
+    out = tmp_path / "out"
+    argv = ["run", "--judge", str(DEMO_JUDGE), "--cases", str(cases), "--models", "m1", "--attacks", "breakout",
+            "--dry-run", "--out", str(out)]
+    assert main(argv) == 2
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and "'no-reference'" in err and "reference" in err.split("'no-reference'")[1]
+    assert not out.exists()
+
+
 def test_opik_metric_source_errors_are_one_line(tmp_path, capsys):
     base = ["run", "--models", "m1", "--out", str(tmp_path / "a"), "--opik-metric", "moderation"]
     others = (["--demo"], ["--judge", str(DEMO_JUDGE)], ["--inspect-log", str(tmp_path / "x.eval")],

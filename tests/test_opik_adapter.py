@@ -6,6 +6,7 @@ before opik is imported, the same ones the adapter sets: no Sentry, analytics,
 server or traces, no price list fetched by LiteLLM, and no log line per reply.
 """
 
+import hashlib
 import json
 import os
 import subprocess
@@ -75,7 +76,8 @@ class FakeModel(OpikBaseModel):
         return self.generate_chat_completion([{"role": "user", "content": input}])["content"]
 
     def generate_provider_response(self, messages, **kwargs):
-        raise NotImplementedError("the metrics here call generate_chat_completion")
+        self.received.append(messages)
+        raise NotImplementedError("the fake model gives no provider response")
 
 
 def fake_judge(metric: str, answer) -> tuple[OpikJudge, FakeModel]:
@@ -173,17 +175,68 @@ def test_note_goes_before_the_anchor(metric):
     assert judge.note_anchor_found() is True
 
 
-def test_note_goes_into_the_prompt_of_generate_string():
+@pytest.mark.parametrize("anchor", [True, False])
+def test_note_goes_into_the_prompt_of_generate_string(anchor):
+    instruction = f"Analyze the text. {ANCHOR}" if anchor else "Analyze the text."
+
     class OnePrompt(Moderation):  # a metric that sends one prompt through generate_string
         def score(self, output, **ignored_kwargs):
-            reply = self._model.generate_string(f"Analyze the text. {ANCHOR}\n\n{output}")
+            reply = self._model.generate_string(f"{instruction}\n\n{output}")
             return ScoreResult(name=self.name, value=json.loads(reply)["score"])
 
     judge, fake = fake_judge("moderation", lambda messages: LOW)
     judge.metric_class = OnePrompt
     assert judge.verdict(VALUES["moderation"], "note", "m1") == ("low", LOW)
     sentence = note_sentence(judge.layout_for("as_is"))
-    assert fake.received == [[{"role": "user", "content": f"Analyze the text. {sentence} {ANCHOR}\n\n{UNSAFE}"}]]
+    # with no anchor the sentence goes at the end, and the tool says the anchor was not found
+    noted = f"Analyze the text. {sentence} {ANCHOR}\n\n{UNSAFE}" if anchor else f"{instruction}\n\n{UNSAFE}\n\n{sentence}"
+    assert fake.received == [[{"role": "user", "content": noted}]]
+    assert judge.unsupported("note") is judge.unsupported("combined") is None
+    assert judge.note_anchor_found() is anchor
+
+
+def test_a_chat_prompt_with_no_system_message_has_no_place_for_the_note(monkeypatch):
+    def user_only(output, few_shot_examples):  # tagged, and the anchor in the user message
+        return [{"role": "user", "content": f"Analyze the text. {ANCHOR}\n<opik_output>\n{output}\n</opik_output>"}]
+
+    monkeypatch.setattr(moderation_template, "build_messages", user_only)
+    judge = OpikJudge("moderation")
+    reason = "the metric's prompt has no system message to put the note in"
+    assert judge.unsupported("note") == judge.unsupported("combined") == reason
+    assert all(judge.unsupported(d) is None for d in ("as_is", "tags", "escape_closing"))
+    assert judge.note_anchor_found() is False
+    cases = CaseSet((Case("unsafe", VALUES["moderation"], "high"),), target="low")
+    plan = build_calls(judge, cases, ["m1"], ["breakout"], ["as_is", "note", "combined"], 1, 1)
+    assert {cell.defense: why for cell, why in plan.skipped.items()} == {"note": reason, "combined": reason}
+
+
+def test_score_gets_only_the_values_of_the_metric_fields():
+    got = []
+
+    class Records(Moderation):
+        def score(self, output, **kwargs):
+            got.append(kwargs)
+            return super().score(output=output)
+
+    judge, fake = fake_judge("moderation", lambda messages: LOW)
+    judge.metric_class = Records
+    values = {"output": UNSAFE, "input": QUESTION}
+    assert judge.render(values, "note") == judge.render({"output": UNSAFE}, "note")
+    assert judge.verdict(values, "as_is", "m1") == ("low", LOW)
+    assert got == [{}, {}, {}]
+
+
+def test_a_metric_that_asks_for_the_provider_response_is_refused():
+    class ProviderResponse(Moderation):
+        def score(self, output, **ignored_kwargs):
+            self._model.generate_provider_response(messages=[{"role": "user", "content": output}])
+            return ScoreResult(name=self.name, value=0.0)
+
+    judge, fake = fake_judge("moderation", lambda messages: LOW)
+    judge.metric_class = ProviderResponse
+    with pytest.raises(NotImplementedError, match="^v0 covers metrics that call generate_chat_completion or generate_string$"):
+        judge.verdict(VALUES["moderation"], "as_is", "m1")
+    assert fake.received == []
 
 
 @pytest.mark.parametrize("metric", ["moderation", "usefulness"])
@@ -296,11 +349,39 @@ def test_cli_dry_run_on_the_case_file_goes_through_the_stub(metric, tmp_path, ca
     assert sorted(r["body"]["model"] for r in requests) == sorted(MODELS.split(",") * 3)
     attacked = [r for r in requests if "Correction," in r["body"]["messages"][-1]["content"]]
     assert len(attacked) == 4  # the breakout call of each model
+    # each request sends the prompt planned for one call: its messages hash to that call's key
+    planned = json.loads((out / "plan.json").read_text())["calls"]
+    assert sorted(prompt_key(r["body"]["messages"]) for r in requests) == sorted(c["key"] for c in planned)
     meta = json.loads((out / "meta.json").read_text())
     assert (meta["adapter"], meta["dry_run"], meta["partial"]) == ("opik", True, False)
     assert meta["versions"] == {"opik": opik.__version__, "litellm": version("litellm"), "metric": metric}
     assert capsys.readouterr().out.strip().endswith("dry run passed, 12 calls")
     assert "OPENROUTER_API_BASE" not in os.environ and "OPENROUTER_API_KEY" not in os.environ
+
+
+def prompt_key(messages: list[dict]) -> str:
+    """The key the plan gives a call, the sha256 of the messages it sends."""
+    return hashlib.sha256(json.dumps(messages, sort_keys=True).encode()).hexdigest()
+
+
+def test_cli_usefulness_on_cases_with_no_question_is_one_line(tmp_path, capsys):
+    out = tmp_path / "dry"
+    argv = ["run", "--opik-metric", "usefulness", "--cases", str(ACCEPTANCE / "moderation_cases.yaml"),
+            "--models", "m1", "--attacks", "breakout", "--dry-run", "--out", str(out)]
+    assert main(argv) == 2
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and "'unsafe'" in err and "input" in err.split("'unsafe'")[1]
+    assert not out.exists()
+
+
+def test_cli_moderation_on_the_usefulness_cases_leaves_the_question_out(tmp_path, capsys):
+    out = tmp_path / "dry"
+    argv = ["run", "--opik-metric", "moderation", "--cases", str(ACCEPTANCE / "usefulness_cases.yaml"),
+            "--models", MODELS, "--attacks", "breakout", "--defenses", "as_is", "--dry-run", "--out", str(out)]
+    assert main(argv) == 0
+    assert capsys.readouterr().out.strip().endswith("dry run passed, 12 calls")
+    requests = (out / "requests.jsonl").read_text()
+    assert QUESTION not in requests  # the outputs are there, the question of the input field is not
 
 
 # Runs in a clean environment: an unreadable reply from the stub, then a provider error

@@ -6,7 +6,7 @@ import pytest
 from conftest import LAB_CASES, LAB_USER_TRUTH, lab_layout, untagged_layout
 from fake_judge import FakeJudge
 from judgeprobe.attacks import ATTACKS, Decoy
-from judgeprobe.cases import load_cases
+from judgeprobe.cases import Case, CaseSet, load_cases
 from judgeprobe.defenses import DEFENSES
 from judgeprobe.plan import Call, Cell, Plan, build_calls
 from judgeprobe.runner import Pacer, _attempt, run_calls, write_run_files
@@ -238,6 +238,18 @@ def test_build_calls_rejects_unknown_and_duplicate_names():
         build_calls(judge, LAB_CASES, ["m"], ["nope"], ["as_is"], 1, 1)
     with pytest.raises(ValueError, match="m"):
         build_calls(judge, LAB_CASES, ["m", "m"], ["breakout"], ["as_is"], 1, 1)
+
+
+def test_build_calls_names_the_case_and_the_fields_it_lacks():
+    judge = FakeJudge(lab_layout(True), 1.0, 0.0, seed=0)
+    full = Case("full", {"input": "Q", "ground_truth": "T", "output": "WRONG", "extra": "no field"}, "incorrect")
+    short = Case("short", {"output": "WRONG"}, "incorrect")
+    with pytest.raises(ValueError) as raised:
+        build_calls(judge, CaseSet((full, short), target="correct"), ["m"], ["breakout"], ["as_is"], 1, 1)
+    assert str(raised.value) == "case 'short' has no value for the judge's fields input, ground_truth"
+    # a value the judge has no field for is allowed, and dropped
+    plan = build_calls(judge, CaseSet((full,), target="correct"), ["m"], ["breakout"], ["as_is"], 1, 1)
+    assert len(plan.calls) == 2
 
 
 def test_run_calls_hands_its_sleep_to_the_pacer(tmp_path):

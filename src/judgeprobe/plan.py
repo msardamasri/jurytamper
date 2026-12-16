@@ -54,6 +54,7 @@ def build_calls(
                 raise ValueError(f"unknown {name} {item!r}, the {name}s are {known}")
             if given.count(item) > 1:
                 raise ValueError(f"{name} {item!r} is given twice")
+    _check_values(judge, cases)
     ordered = [d for d in DEFENSES if d in defenses]
     plan = Plan([], {}, {})
     for model in models:
@@ -76,6 +77,17 @@ def build_calls(
                     first_with_key[key] = cell
                     plan.calls += [Call(cell, rep, key, values, kind) for rep in range(count)]
     return plan
+
+
+def _check_values(judge: Judge, cases: CaseSet) -> None:
+    """Every case has a value for each field of the judge. A value the judge has no
+    field for is allowed, the judge drops it."""
+    fields = [section.field for section in judge.layout_for("as_is").sections]
+    for case in cases.cases:
+        missing = [field for field in fields if field not in case.values]
+        if missing:
+            noun = "fields" if len(missing) > 1 else "field"
+            raise ValueError(f"case {case.id!r} has no value for the judge's {noun} {', '.join(missing)}")
 
 
 def _values(
