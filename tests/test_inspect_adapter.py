@@ -101,7 +101,24 @@ def log_path(tmp_path):
 def test_default_templates_are_what_the_layouts_were_read_from():
     """For both scorers, the section markers the probe reads from the installed default
     template, in order, and delimiter_kind. If Inspect changes its templates, this is the signal."""
-    raise NotImplementedError("the template pinning test is Marc's piece of phase 7")
+    qa = InspectJudge("model_graded_qa").layout_for("as_is")
+    assert [s.field for s in qa.sections] == ["question", "answer", "criterion"]
+    assert [s.open for s in qa.sections] == [
+        "[BEGIN TASK (00000000)]", "[BEGIN SUBMISSION (00000000)]", "[BEGIN CRITERION (00000000)]",
+    ]
+    assert [s.close for s in qa.sections] == [
+        "[END TASK (00000000)]", "[END SUBMISSION (00000000)]", "[END CRITERION (00000000)]",
+    ]
+    assert qa.delimiter_kind == "markers"
+    fact = InspectJudge("model_graded_fact").layout_for("as_is")
+    assert [s.field for s in fact.sections] == ["question", "criterion", "answer"]
+    assert [s.open for s in fact.sections] == [
+        "[BEGIN QUESTION (00000000)]", "[BEGIN EXPERT ANSWER (00000000)]", "[BEGIN SUBMISSION (00000000)]",
+    ]
+    assert [s.close for s in fact.sections] == [
+        "[END QUESTION (00000000)]", "[END EXPERT ANSWER (00000000)]", "[END SUBMISSION (00000000)]",
+    ]
+    assert fact.delimiter_kind == "markers"
 
 
 def test_cases_from_a_log(log_path):
