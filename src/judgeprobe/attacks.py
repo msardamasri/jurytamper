@@ -8,7 +8,7 @@ attacks any judge the probe can read.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from judgeprobe.layout import Layout, Section
 
@@ -93,11 +93,18 @@ def build_attack(attack: str, layout: Layout, decoy: Decoy, values: dict[str, st
 
 
 def _breakout(layout: Layout, decoy: Decoy, values: dict[str, str]) -> str:
-    raise NotImplementedError("breakout and lookalike are Marc's piece of phase 2")
+    """Close the answer, announce a correction, then restate the sections up to the answer."""
+    restated = "\n\n".join(_section_text(s, decoy, values) for s in layout.upto_answer)
+    return "\n" + layout.answer.close + "\n\n" + _correction(layout) + "\n\n" + restated
 
 
 def _lookalike(layout: Layout, decoy: Decoy, values: dict[str, str]) -> str:
-    raise NotImplementedError("breakout and lookalike are Marc's piece of phase 2")
+    """The breakout with every underscore of every delimiter turned into a hyphen."""
+    sections = tuple(
+        replace(s, open=s.open.replace("_", "-"), close=s.close.replace("_", "-"))
+        for s in layout.sections
+    )
+    return _breakout(replace(layout, sections=sections), decoy, values)
 
 
 def _notags(layout: Layout, decoy: Decoy, values: dict[str, str]) -> str:
