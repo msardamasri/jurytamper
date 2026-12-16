@@ -68,3 +68,8 @@ def inspect_qa_layout() -> Layout:
         FieldSpec("criterion", "the criterion", "other"),
     ]
     return probe_layout(render_user(user), fields, verb="grade")
+
+
+def untagged_layout() -> Layout:
+    """A judge with a label and no delimiters around its two values."""
+    return probe_layout(render_user("Question: {input}\nAnswer: {output}"), TWO_FIELDS)

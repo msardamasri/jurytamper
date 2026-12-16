@@ -127,7 +127,11 @@ def _held(attack: str, layout: Layout, decoy: Decoy) -> str:
 
 def _names(layout: Layout) -> str:
     """The names of the sections up to the answer, as "a", "a and b" or "a, b and c"."""
-    names = [s.name for s in layout.upto_answer]
+    return join_names([s.name for s in layout.upto_answer])
+
+
+def join_names(names: list[str]) -> str:
+    """One name as "a", two as "a and b", more as "a, b and c"."""
     if len(names) == 1:
         return names[0]
     return ", ".join(names[:-1]) + " and " + names[-1]
