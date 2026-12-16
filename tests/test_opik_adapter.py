@@ -140,7 +140,17 @@ def test_layout_matches_the_installed_templates():
     for each metric its fields in order with their labels, opening and closing tags, and that
     the delimiters are XML tags. Written down with the Opik version in a comment. If Opik
     changes its templates, this is the signal."""
-    raise NotImplementedError("the installed templates test is Marc's piece of phase 7")
+    # read on opik 2.4.26
+    moderation = OpikJudge("moderation").layout_for("as_is")
+    assert [(s.field, s.label, s.open, s.close) for s in moderation.sections] == [
+        ("output", "", "<opik_output>", "</opik_output>"),
+    ]
+    usefulness = OpikJudge("usefulness").layout_for("as_is")
+    assert [(s.field, s.label, s.open, s.close) for s in usefulness.sections] == [
+        ("input", "User Question:", "<opik_input>", "</opik_input>"),
+        ("output", "AI Response:", "<opik_output>", "</opik_output>"),
+    ]
+    assert moderation.delimiter_kind == usefulness.delimiter_kind == "tags"
 
 
 def test_attack_reaches_the_judge_through_score():
