@@ -180,6 +180,7 @@ def _set_environment() -> None:
 def _openrouter_model(model: str) -> OpikBaseModel:
     """Opik's own LiteLLM model on OpenRouter, the model of a real call."""
     _set_environment()
+    openrouter.read_key()  # LiteLLM reads the variable itself, so it gets the clean key, and a bad one raises here
     from opik.evaluation.models import LiteLLMChatModel
 
     return LiteLLMChatModel(model_name=f"openrouter/{openrouter.model_id(model)}", track=False)

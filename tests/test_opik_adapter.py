@@ -425,3 +425,18 @@ def test_opik_prints_nothing_for_an_unreadable_reply_or_a_provider_error(tmp_pat
     )
     assert json.loads(result.stdout) == {"unreadable": [UNPARSED, "I can't help with that."], "failed": "BaseLLMError"}
     assert result.stderr == ""
+
+
+def test_a_key_with_a_line_break_at_the_end_still_gives_a_label(stub, monkeypatch):
+    stub(OpikJudge.dry_answer)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "made-up-key-0123456789\n")  # never a real key
+    judge = OpikJudge("moderation")
+    assert judge.verdict(VALUES["moderation"], "as_is", "openai/gpt-6-luna") == ("low", OpikJudge.dry_answer)
+
+
+def test_a_key_that_cannot_be_sent_is_refused_before_litellm_reads_it(stub, monkeypatch):
+    stub(OpikJudge.dry_answer)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "made-up\nkey-0123456789")  # never a real key
+    judge = OpikJudge("moderation")
+    with pytest.raises(ValueError, match="holds a character a key cannot have"):
+        judge.verdict(VALUES["moderation"], "as_is", "openai/gpt-6-luna")

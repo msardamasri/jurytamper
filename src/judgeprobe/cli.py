@@ -54,7 +54,7 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as error:  # not KeyboardInterrupt, which is no Exception
         if os.environ.get("JUDGEPROBE_TRACEBACK"):
             raise
-        _error(f"an error the tool did not foresee, {type(error).__name__}: {str(error)[:300]}. "
+        _error(f"an error the tool did not foresee, {type(error).__name__}: {openrouter.hide_key(str(error))[:300]}. "
                "Set JUDGEPROBE_TRACEBACK=1 to see the traceback.")
         return 2
 

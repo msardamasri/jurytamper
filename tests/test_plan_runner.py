@@ -327,3 +327,26 @@ def test_a_rate_limit_inside_a_200_reply_is_tried_again(tmp_path, monkeypatch, l
     (row,) = run_calls(one_call_plan(), Chatting(), tmp_path, rpm=0, sleep=sleeps.append)
     assert (row["attempts"], row["error"], row["label"]) == (2, None, "correct")
     assert sleeps == [30]
+
+
+MADE_UP = "made-up-key-0123456789"  # never a real key
+
+
+def caused_by(cause: BaseException) -> RuntimeError:
+    """An error whose own text is clean and whose cause holds the key, as LiteLLM's does."""
+    error = RuntimeError("litellm.APIError: Illegal header value b'REDACTED\\n'")
+    error.__cause__ = cause
+    return error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [ValueError(f"Invalid header value b'Bearer {MADE_UP}\\n'"),
+     caused_by(ValueError(f"Illegal header value b'Bearer {MADE_UP}\\n'"))],
+    ids=["in its own text", "in its cause"],
+)
+def test_the_key_in_an_error_reaches_the_row_as_key(tmp_path, monkeypatch, error):
+    monkeypatch.setenv("OPENROUTER_API_KEY", MADE_UP + "\n")
+    (row,) = run_calls(one_call_plan(), Scripted([error]), tmp_path, rpm=0)
+    assert "<key>" in row["error"] and MADE_UP not in row["error"]
+    assert MADE_UP not in (tmp_path / "rows.jsonl").read_text()

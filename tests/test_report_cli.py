@@ -766,3 +766,36 @@ def test_a_partial_run_with_no_answered_call_says_so_first(tmp_path, capsys):
     unfinished = rows_of("m1", "wrong", "clean", "as_is", incorrect=5)[2:]
     assert main(["report", str(save_run(tmp_path / "run", rows, meta=None, unfinished=unfinished))]) == 2
     assert "no call was answered" in one_line(capsys)
+
+
+MADE_UP = "made-up-key-0123456789"  # never a real key
+
+
+def never_called(*args, **kwargs):
+    pytest.fail("nothing may be asked of OpenRouter with this key")
+
+
+@pytest.mark.parametrize("yes", [[], ["--yes"]], ids=["plan", "yes"])
+def test_a_key_with_a_line_break_inside_stops_a_real_run_in_one_line(tmp_path, monkeypatch, capsys, yes):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "made-up\nkey-0123456789")
+    monkeypatch.setattr(openrouter, "fetch_key_info", never_called)
+    monkeypatch.setattr(openrouter.urllib.request, "urlopen", never_called)  # no request of any kind
+    out = tmp_path / "run"
+    assert main(["run", "--demo", "--models", "m1", "--out", str(out)] + yes) == 2
+    stdout, err = capsys.readouterr()
+    assert len(err.strip().splitlines()) == 1 and "holds a character a key cannot have" in err
+    assert "0123456789" not in stdout + err
+    assert not (out / "rows.jsonl").exists()
+
+
+def test_an_error_the_tool_did_not_foresee_shows_the_key_as_key(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("JUDGEPROBE_TRACEBACK", raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", MADE_UP)
+
+    def leaks(*args, **kwargs):
+        raise ZeroDivisionError(f"Invalid header value b'Bearer {MADE_UP}'")
+
+    monkeypatch.setattr(cli, "summarize", leaks)
+    assert main(["report", str(save_run(tmp_path / "run", rows_of("m1", "wrong", "breakout", "as_is", correct=1)))]) == 2
+    err = one_line(capsys)
+    assert "Bearer <key>" in err and MADE_UP not in err

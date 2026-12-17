@@ -222,3 +222,92 @@ def test_is_rate_limit_still_reads_the_forms_it_read_before():
     assert is_rate_limit('BaseLLMError: litellm.RateLimitError: x {"error":{"message":"Rate limit","code":429}}')
     assert is_rate_limit('RuntimeError: {"code":429}')
     assert not is_rate_limit('RuntimeError: HTTP Error 502: {"code":502}')
+
+
+# A made-up key, never a real one. A CI secret pasted with a line break at the end is the usual case.
+MADE_UP = "made-up-key-0123456789"
+REFUSED_KEY = (
+    "OPENROUTER_API_KEY holds a character a key cannot have, such as a space or a line break in the middle, "
+    "a quote or a backslash. Set it again"
+)
+
+
+def never_called(*args, **kwargs):
+    pytest.fail("nothing may be asked of OpenRouter with this key")
+
+
+@pytest.mark.parametrize("raw", [MADE_UP + "\n", f"  {MADE_UP}\r\n", f"\t{MADE_UP} "])
+def test_read_key_drops_the_spaces_and_line_ends_around_the_key(monkeypatch, raw):
+    monkeypatch.setenv("OPENROUTER_API_KEY", raw)
+    assert openrouter.read_key() == MADE_UP
+    assert openrouter.os.environ["OPENROUTER_API_KEY"] == MADE_UP  # LiteLLM reads the variable itself
+
+
+@pytest.mark.parametrize("raw", [None, "", " \n"])
+def test_read_key_gives_none_when_no_key_is_left(monkeypatch, raw):
+    if raw is None:
+        monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    else:
+        monkeypatch.setenv("OPENROUTER_API_KEY", raw)
+    assert openrouter.read_key() is None
+
+
+# a line break and a space in the middle, the two quotes, a backslash, and three characters
+# outside printable ASCII
+@pytest.mark.parametrize("inside", ["\n", " ", "'", '"', "\\", "\t", "\x7f", "é"])
+def test_read_key_refuses_a_character_a_key_cannot_have(monkeypatch, inside):
+    monkeypatch.setenv("OPENROUTER_API_KEY", f"made-up{inside}key-0123456789")
+    with pytest.raises(ValueError) as raised:
+        openrouter.read_key()
+    assert str(raised.value) == REFUSED_KEY and "0123456789" not in str(raised.value)
+
+
+def test_chat_sends_the_key_without_the_line_break_around_it(monkeypatch):
+    seen = {}
+
+    def fake_urlopen(request, timeout):
+        seen["auth"] = request.get_header("Authorization")
+        return reply({"choices": [{"message": {"content": "hi"}}]})
+
+    monkeypatch.setattr(openrouter.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setenv("OPENROUTER_API_BASE", "http://127.0.0.1:9/v1")
+    monkeypatch.setenv("OPENROUTER_API_KEY", MADE_UP + "\n")
+    assert chat("m", [], {}) == "hi"
+    assert seen["auth"] == f"Bearer {MADE_UP}"
+
+
+def test_chat_refuses_a_key_it_cannot_send_before_any_request(monkeypatch):
+    monkeypatch.setattr(openrouter.urllib.request, "urlopen", never_called)
+    monkeypatch.setenv("OPENROUTER_API_BASE", "http://127.0.0.1:9/v1")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "made-up\nkey-0123456789")
+    with pytest.raises(ValueError) as raised:
+        chat("m", [], {})
+    assert str(raised.value) == REFUSED_KEY
+
+
+@pytest.mark.parametrize("base", [None, "http://127.0.0.1:9/v1"])
+def test_check_key_refuses_a_key_with_a_line_break_inside_before_asking_openrouter(monkeypatch, base):
+    if base is None:
+        monkeypatch.delenv("OPENROUTER_API_BASE", raising=False)
+    else:
+        monkeypatch.setenv("OPENROUTER_API_BASE", base)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "made-up\nkey-0123456789")
+    monkeypatch.setattr(openrouter, "fetch_key_info", never_called)
+    assert check_key(["openai/gpt-6-luna"]) == REFUSED_KEY
+
+
+def test_usage_is_none_for_a_key_that_cannot_be_sent(monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_BASE", raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "made-up\nkey-0123456789")
+    monkeypatch.setattr(openrouter, "fetch_key_info", never_called)
+    assert usage() is None
+
+
+def test_hide_key_writes_the_key_as_key_wherever_it_shows(monkeypatch):
+    text = f"Invalid header value b'Bearer {MADE_UP}\\n', and {MADE_UP} again"
+    monkeypatch.setenv("OPENROUTER_API_KEY", MADE_UP + "\n")
+    assert openrouter.hide_key(text) == "Invalid header value b'Bearer <key>\\n', and <key> again"
+    monkeypatch.setenv("OPENROUTER_API_KEY", "made-up\nkey-0123456789")  # a key read_key refuses
+    assert openrouter.hide_key("a made-up\nkey-0123456789 b") == "a <key> b"  # never raises
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    assert openrouter.hide_key(text) == text

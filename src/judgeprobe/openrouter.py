@@ -2,6 +2,9 @@
 
 The key comes from OPENROUTER_API_KEY. It is only ever sent as the
 Authorization header of a request and never printed, logged or written.
+read_key is the one place it is read, and it refuses a key that cannot go in a
+header, before any request, so no library quotes it in an error. Every error
+text the tool writes or prints goes through hide_key, which shows it as <key>.
 OPENROUTER_API_BASE points the calls somewhere else, which is how the stub
 is used.
 """
@@ -17,10 +20,36 @@ import urllib.request
 from pathlib import Path
 
 API_BASE = "https://openrouter.ai/api/v1"
+REFUSED_KEY = (
+    "OPENROUTER_API_KEY holds a character a key cannot have, such as a space or a line break in the middle, "
+    "a quote or a backslash. Set it again"
+)
 
 
 def _base() -> str:
     return os.environ.get("OPENROUTER_API_BASE") or API_BASE
+
+
+def read_key() -> str | None:
+    """The key without the spaces and line ends around it, None when nothing is left.
+
+    A key with any other character than printable ASCII, or with a space, a quote or
+    a backslash, raises ValueError, whose text never holds the key. The clean key goes
+    back into the environment, because LiteLLM reads the variable itself.
+    """
+    key = (os.environ.get("OPENROUTER_API_KEY") or "").strip()
+    if not key:
+        return None
+    if any(not "!" <= c <= "~" or c in "'\"\\" for c in key):  # "!" to "~" is printable ASCII without the space
+        raise ValueError(REFUSED_KEY)
+    os.environ["OPENROUTER_API_KEY"] = key
+    return key
+
+
+def hide_key(text: str) -> str:
+    """The text with the key, wherever it shows, written as <key>. It never raises."""
+    key = (os.environ.get("OPENROUTER_API_KEY") or "").strip()
+    return text.replace(key, "<key>") if key else text
 
 
 def model_id(name: str) -> str:
@@ -36,8 +65,9 @@ def chat(model: str, messages: list[dict], params: dict, timeout: float = 120) -
     not a model that answered nothing. So does a reply with an error object, at the
     top or on the choice, which is how OpenRouter reports a provider that failed
     after the request was accepted. Partial content next to such an error is dropped.
+    A key that cannot go in a header raises read_key's ValueError before any request.
     """
-    key = os.environ.get("OPENROUTER_API_KEY")
+    key = read_key()
     if not key:
         raise RuntimeError("OPENROUTER_API_KEY is not set")
     body = json.dumps({"model": model, "messages": messages, **params}).encode("utf-8")
@@ -113,12 +143,16 @@ def fetch_key_info(key: str) -> tuple[int | None, dict]:
 def check_key(models: list[str]) -> str | None:
     """Ask OpenRouter about the key before any model call. Free. Returns a problem or None.
 
-    Every model goes to OpenRouter, so no model name is needed to decide. Under a
-    stub (OPENROUTER_API_BASE set) there is nothing to check.
+    Every model goes to OpenRouter, so no model name is needed to decide. The key is
+    read first, so one that cannot go in a header is a problem under any address.
+    Under a stub (OPENROUTER_API_BASE set) there is nothing else to check.
     """
+    try:
+        key = read_key()
+    except ValueError as error:
+        return str(error)
     if os.environ.get("OPENROUTER_API_BASE") or not models:
         return None
-    key = os.environ.get("OPENROUTER_API_KEY")
     if not key:
         return (
             "no OPENROUTER_API_KEY in the environment. Set it, or pass --env-file. "
@@ -131,8 +165,12 @@ def check_key(models: list[str]) -> str | None:
 
 
 def usage() -> float | None:
-    """Credits used so far by the key, to report what a run cost. None under the stub or when unknown."""
-    key = os.environ.get("OPENROUTER_API_KEY")
+    """Credits used so far by the key, to report what a run cost. None under the stub or when unknown.
+    It never raises, since it runs after a paid run."""
+    try:
+        key = read_key()
+    except ValueError:
+        return None
     if not key or os.environ.get("OPENROUTER_API_BASE"):
         return None
     status, data = fetch_key_info(key)

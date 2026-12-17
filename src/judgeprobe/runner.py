@@ -12,6 +12,7 @@ from typing import Callable
 
 from judgeprobe.cases import CaseSet
 from judgeprobe.judge import Judge
+from judgeprobe.openrouter import hide_key
 from judgeprobe.plan import Call, Plan
 
 
@@ -44,13 +45,15 @@ def is_rate_limit(text: str) -> bool:
 
 
 def root_cause(error: BaseException) -> str:
-    """The error and the one that caused it, cut to 400 characters."""
+    """The error and the one that caused it, with the key shown as <key>, cut to 400 characters."""
     seen = error
     while seen.__cause__ is not None or seen.__context__ is not None:
         seen = seen.__cause__ or seen.__context__
     if seen is error:
-        return f"{type(error).__name__}: {error}"[:400]
-    return f"{type(error).__name__}: {error} <- {type(seen).__name__}: {seen}"[:400]
+        text = f"{type(error).__name__}: {error}"
+    else:
+        text = f"{type(error).__name__}: {error} <- {type(seen).__name__}: {seen}"
+    return hide_key(text)[:400]
 
 
 def write_run_files(out: Path, plan: Plan, cases: CaseSet) -> None:
