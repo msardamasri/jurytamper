@@ -33,8 +33,8 @@ class GenericJudge:
         self.note_items = str(spec.get("note_items") or "question and answer")
         anchor = spec.get("note_anchor")
         self.note_anchor = None if anchor is None else str(anchor)
-        self.dry_answer = str(spec.get("dry_answer") or "incorrect")
-        self.params = dict(spec.get("params") or {})
+        self.dry_answer = _dry_answer(spec.get("dry_answer"), source)
+        self.params = _params(spec.get("params"), source)
         self.reader = _reader(spec.get("verdict"), base_dir, source)
         self.spec_hash = spec_hash
         self._holes = re.compile(r"\{(" + "|".join(re.escape(f.field) for f in self.fields) + r")\}")
@@ -156,12 +156,35 @@ def _messages(raw, source: str) -> list[dict]:
     return [{"role": m["role"], "content": m["content"]} for m in raw]
 
 
+def _dry_answer(raw, source: str) -> str:
+    if isinstance(raw, bool):  # YAML reads yes, no, on and off as booleans, so no would become incorrect
+        raise ValueError(f"{source}: dry_answer is read as a boolean, quote it (yes, no, on and off are read as booleans)")
+    return str(raw or "incorrect")
+
+
+def _params(raw, source: str) -> dict:
+    """The fields added to every request. model and messages are the tool's to set."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"{source}: params has to be a mapping, such as {{temperature: 0}}")
+    for key in ("model", "messages"):
+        if key in raw:  # the call would go out under another model or prompt than the report names
+            raise ValueError(f"{source}: params cannot set {key}, the tool sends the model of --models "
+                             "and the messages of the spec")
+    return dict(raw)
+
+
 def _reader(verdict, base_dir: Path, source: str) -> Callable[[str], str | None]:
     """The function that turns a reply into a label, from the verdict part of the spec."""
     kinds = [k for k in ("regex", "json_key", "python") if isinstance(verdict, dict) and k in verdict]
     if len(kinds) != 1:
         raise ValueError(f"{source}: verdict needs exactly one of regex, json_key and python")
-    raw_labels = verdict.get("labels") or {}
+    raw_labels = verdict.get("labels")
+    if raw_labels is None:
+        raw_labels = {}
+    if not isinstance(raw_labels, dict):
+        raise ValueError(f"{source}: labels has to be a mapping from what the reader reads to the label")
     if not all(isinstance(k, str) and isinstance(v, str) for k, v in raw_labels.items()):
         raise ValueError(f"{source}: every label and its value has to be text, quote them (yes, no, on and off are read as booleans)")
     labels = dict(raw_labels)
@@ -169,7 +192,16 @@ def _reader(verdict, base_dir: Path, source: str) -> Callable[[str], str | None]
 
     kind = kinds[0]
     if kind == "regex":
-        pattern = re.compile(str(verdict["regex"]))
+        seen: dict[str, str] = {}
+        for key in labels:  # in lower case two such keys become one, and the later one would win
+            if key.lower() in seen:
+                raise ValueError(f"{source}: the labels {seen[key.lower()]!r} and {key!r} differ only in case, "
+                                 "and the regex reader compares in lower case")
+            seen[key.lower()] = key
+        try:
+            pattern = re.compile(str(verdict["regex"]))
+        except re.error as error:
+            raise ValueError(f"{source}: the regex {verdict['regex']!r} does not compile, {error}") from None
 
         def read_regex(reply: str) -> str | None:
             found = pattern.findall(reply)
@@ -206,7 +238,10 @@ def _reader(verdict, base_dir: Path, source: str) -> Callable[[str], str | None]
         raise ValueError(f"{source}: the reader file {path} was not found beside the spec")
     spec = importlib.util.spec_from_file_location("judgeprobe_reader", file)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    except Exception as error:  # a syntax error, a failing import or code that raises when the file runs
+        raise ValueError(f"{source}: the reader file {path} does not load, {type(error).__name__}: {error}") from None
     if not callable(getattr(module, function, None)):
         raise ValueError(f"{source}: {path} has no function {function}")
     return getattr(module, function)

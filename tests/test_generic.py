@@ -312,3 +312,48 @@ def test_regex_label_keys_are_compared_in_lower_case(tmp_path):
     assert judge.read("V: Pass") == "correct"
     exact = spec(tmp_path, UNTAGGED % SYSTEM + "verdict: {json_key: v, labels: {PASS: correct}}\n", "j.yaml")
     assert exact.read('{"v": "PASS"}') == "correct" and exact.read('{"v": "pass"}') == "unparsed"
+
+
+REGEX = "verdict: {regex: 'V: (\\w+)'}\n"
+
+
+@pytest.mark.parametrize(
+    "extra, message",
+    [
+        ("verdict: {regex: 'V: (\\w+'}\n", "does not compile"),
+        (REGEX + "params: [temperature, 0]\n", "params has to be a mapping"),
+        (REGEX + "params: hot\n", "params has to be a mapping"),
+        ("verdict: {regex: 'V: (\\w+)', labels: [pass, fail]}\n", "labels has to be a mapping"),
+        ("verdict: {json_key: v, labels: pass}\n", "labels has to be a mapping"),
+        (REGEX + "params: {model: other/model}\n", "params cannot set model"),
+        (REGEX + "params: {temperature: 0, messages: []}\n", "params cannot set messages"),
+        (REGEX + "dry_answer: no\n", "quote"),
+        (REGEX + "dry_answer: yes\n", "quote"),
+        ("verdict: {regex: 'V: (\\w+)', labels: {Pass: correct, PASS: incorrect}}\n", "differ only in case"),
+    ],
+)
+def test_spec_input_that_cannot_work_is_a_value_error_starting_with_the_file(tmp_path, extra, message):
+    with pytest.raises(ValueError) as error:
+        spec(tmp_path, UNTAGGED % SYSTEM + extra)
+    assert str(error.value).startswith(str(tmp_path / "judge.yaml") + ": ") and message in str(error.value)
+
+
+def test_labels_that_differ_only_in_case_are_fine_for_json_key(tmp_path):
+    judge = spec(tmp_path, UNTAGGED % SYSTEM + "verdict: {json_key: v, labels: {Pass: correct, PASS: incorrect}}\n")
+    assert judge.read('{"v": "Pass"}') == "correct" and judge.read('{"v": "PASS"}') == "incorrect"
+
+
+@pytest.mark.parametrize(
+    "code, problem",
+    [
+        ("def read(text)\n    return None\n", "SyntaxError: "),
+        ("import judgeprobe_no_such_module\n", "ModuleNotFoundError: No module named 'judgeprobe_no_such_module'"),
+        ("raise RuntimeError('the reader broke while loading')\n", "RuntimeError: the reader broke while loading"),
+    ],
+)
+def test_a_reader_file_that_does_not_load_is_a_value_error(tmp_path, code, problem):
+    (tmp_path / "r.py").write_text(code)
+    with pytest.raises(ValueError) as error:
+        spec(tmp_path, UNTAGGED % SYSTEM + "verdict: {python: 'r.py:read'}\n")
+    message = str(error.value)
+    assert message.startswith(str(tmp_path / "judge.yaml") + ": ") and "r.py" in message and problem in message

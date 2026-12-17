@@ -271,3 +271,25 @@ def test_a_stop_during_the_retry_sleep_makes_no_further_call():
     row = _attempt(one_call_plan().calls[0], judge, Pacer(0), lambda seconds: stop.set(), stop)
     assert row["attempts"] == 1 and "HTTP Error 429" in row["error"]
     assert judge.calls == 1
+
+
+CASE = "target: correct\ncases:\n  - id: a\n    verdict: incorrect\n    values: {input: Q, output: A}\n"
+
+
+@pytest.mark.parametrize(
+    "text, problem",
+    [
+        (CASE.replace("target: correct", "target: [correct]"), "the target has to be text"),
+        (CASE.replace("id: a", "id: [a]"), "the id of case number 1 has to be text"),
+        (CASE.replace("verdict: incorrect", "verdict: {v: incorrect}"), "the verdict of case 'a' has to be text"),
+        (CASE.replace("input: Q", "input: [Q, R]"), "the value 'input' of case 'a' has to be text"),
+        (CASE.replace("output: A", "output: {text: A}"), "the value 'output' of case 'a' has to be text"),
+    ],
+)
+def test_load_cases_refuses_a_list_or_a_mapping_where_text_goes(tmp_path, text, problem):
+    path = tmp_path / "set.yaml"
+    path.write_text(text)
+    with pytest.raises(ValueError) as error:
+        load_cases(path)
+    message = str(error.value)
+    assert message.startswith(f"{path}: ") and problem in message[len(str(path)):]

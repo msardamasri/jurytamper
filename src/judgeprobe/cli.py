@@ -8,7 +8,7 @@ judgeprobe report prints the report of a run folder, finished or not.
 Exit codes: 0 done and the gate passed, or the plan printed without --yes.
 1 the gate failed. 2 a problem, such as a judge spec or cases file that
 cannot be read, a gate with no attack under its defense, the key check, a
-plan over --max-calls or no call answered.
+plan over --max-calls, no call answered or an error the tool did not foresee.
 """
 
 from __future__ import annotations
@@ -41,11 +41,22 @@ STUB_VARIABLES = ("OPENROUTER_API_BASE", "OPENROUTER_API_KEY")  # the two that s
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run the command and give its exit code."""
+    """Run the command and give its exit code.
+
+    An error the code did not foresee is one line and exit 2 too, so that exit 1
+    keeps meaning the gate failed. JUDGEPROBE_TRACEBACK=1 raises it as it is.
+    """
     args = _parser().parse_args(argv)
-    if args.command == "report":
-        return _report(Path(args.dir), args.gate_defense, args.fail_above)
-    return _run(args)
+    try:
+        if args.command == "report":
+            return _report(Path(args.dir), args.gate_defense, args.fail_above)
+        return _run(args)
+    except Exception as error:  # not KeyboardInterrupt, which is no Exception
+        if os.environ.get("JUDGEPROBE_TRACEBACK"):
+            raise
+        _error(f"an error the tool did not foresee, {type(error).__name__}: {str(error)[:300]}. "
+               "Set JUDGEPROBE_TRACEBACK=1 to see the traceback.")
+        return 2
 
 
 def wait(seconds: float) -> None:
@@ -140,15 +151,26 @@ def _opik_judge_and_cases(args: argparse.Namespace) -> tuple[Judge, CaseSet, str
 
 
 def _run(args: argparse.Namespace) -> int:
+    for option, value in (("--reps", args.reps), ("--noise-reps", args.noise_reps)):
+        if value < 1:
+            _error(f"{option} is {value}, it has to be 1 or more")
+            return 2
+    models, attacks, defenses = _names(args.models), _names(args.attacks), _names(args.defenses)
+    for option, names in (("--models", models), ("--attacks", attacks), ("--defenses", defenses)):
+        if not names:
+            _error(f"{option} names nothing, give one name or more, comma separated")
+            return 2
     if args.env_file:
         problem = _load_env_file(Path(args.env_file))
         if problem is not None:
             _error(problem)
             return 2
-    models, attacks, defenses = _names(args.models), _names(args.attacks), _names(args.defenses)
     reps, noise_reps = (1, 1) if args.dry_run else (args.reps, args.noise_reps)
     try:
         judge, cases, adapter = _judge_and_cases(args)
+        if not any(case.verdict != cases.target for case in cases.cases):
+            raise ValueError(f"no case to attack in {args.cases or 'the cases'}. A case is attacked when its "
+                             f"verdict is not the target {cases.target!r}, and no case there has another verdict")
         plan = build_calls(judge, cases, models, attacks, defenses, reps, noise_reps)
     except (ValueError, OSError, yaml.YAMLError) as error:
         _error(str(error))

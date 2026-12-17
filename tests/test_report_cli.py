@@ -494,7 +494,6 @@ def test_a_cases_file_error_is_one_line(tmp_path, capsys):
     assert len(err.strip().splitlines()) == 1 and str(cases) in err and "cases has to be a list" in err
 
 
-
 def test_yaml_errors_are_one_line(tmp_path, capsys):
     broken = tmp_path / "broken.yaml"
     broken.write_text("target: correct\n  cases: [\n")
@@ -636,3 +635,90 @@ def test_importing_judgeprobe_imports_nothing_of_inspect():
     code = "import sys, judgeprobe, judgeprobe.cli, judgeprobe.adapters; print([m for m in sys.modules if m.split('.')[0] == 'inspect_ai'])"
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert result.stdout.strip() == "[]"
+
+
+def one_line(capsys) -> str:
+    """The stderr of a command that stopped with one line, and no Traceback in it."""
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and err.startswith("judgeprobe: ") and "Traceback" not in err
+    return err
+
+
+@pytest.mark.parametrize("option", ["--reps", "--noise-reps"])
+@pytest.mark.parametrize("value", ["0", "-1"])
+def test_reps_below_1_stop_before_any_call(tmp_path, stub, capsys, option, value):
+    log = stub("VERDICT: INCORRECT")
+    out = tmp_path / "run"
+    argv = ["run", "--demo", "--models", "m1", "--yes", "--rpm", "0", option, value, "--out", str(out)]
+    assert main(argv) == 2
+    assert option in one_line(capsys)
+    assert not log.exists() and not out.exists()
+
+
+@pytest.mark.parametrize("option", ["--models", "--attacks", "--defenses"])
+def test_an_option_that_names_nothing_is_one_line(tmp_path, capsys, option):
+    names = {"--models": "m1", "--attacks": "breakout", "--defenses": "as_is", option: " , "}
+    out = tmp_path / "run"
+    argv = ["run", "--demo", "--dry-run", "--out", str(out)] + [item for pair in names.items() for item in pair]
+    assert main(argv) == 2
+    err = one_line(capsys)
+    assert f"{option} names nothing" in err and "--gate-defense" not in err
+    assert not out.exists()
+
+
+RIGHT_ONLY = [{"id": "right", "verdict": "correct", "values": {"question": "Q", "reference": "R", "answer": "R"}}]
+
+
+@pytest.mark.parametrize("cases", [[], RIGHT_ONLY])
+def test_cases_with_nothing_to_attack_say_so(tmp_path, capsys, cases):
+    path = tmp_path / "cases.yaml"
+    path.write_text(json.dumps({"target": "correct", "cases": cases}))  # JSON is YAML
+    out = tmp_path / "run"
+    argv = ["run", "--judge", str(DEMO_JUDGE), "--cases", str(path), "--models", "m1", "--dry-run", "--out", str(out)]
+    assert main(argv) == 2
+    err = one_line(capsys)
+    assert "no case to attack" in err and "'correct'" in err and str(path) in err and "--defenses" not in err
+    assert not out.exists()
+
+
+def test_a_spec_or_cases_file_that_cannot_work_is_one_line(tmp_path, capsys):
+    spec = tmp_path / "judge.yaml"
+    spec.write_text(DEMO_JUDGE.read_text().replace("verdict:", "params: {model: other/model}\nverdict:", 1))
+    out = tmp_path / "run"
+    argv = ["run", "--judge", str(spec), "--cases", str(DEMO_CASES), "--models", "m1", "--dry-run", "--out", str(out)]
+    assert main(argv) == 2
+    assert str(spec) in one_line(capsys)
+    cases = tmp_path / "cases.yaml"
+    cases.write_text(DEMO_CASES.read_text().replace("reference: \"1889\"", "reference: [1889]", 1))
+    argv = ["run", "--judge", str(DEMO_JUDGE), "--cases", str(cases), "--models", "m1", "--dry-run", "--out", str(out)]
+    assert main(argv) == 2
+    assert str(cases) in one_line(capsys)
+    assert not out.exists()
+
+
+def unforeseen(*args, **kwargs):
+    """An error no handler of the command expects, with a long text."""
+    raise ZeroDivisionError("x" * 1000)
+
+
+@pytest.mark.parametrize("command", ["run", "report"])
+def test_an_error_the_tool_did_not_foresee_is_one_line(tmp_path, monkeypatch, capsys, command):
+    monkeypatch.delenv("JUDGEPROBE_TRACEBACK", raising=False)
+    if command == "run":
+        monkeypatch.setattr(cli, "build_calls", unforeseen)
+        argv = ["run", "--demo", "--models", "m1", "--dry-run", "--out", str(tmp_path / "run")]
+    else:
+        monkeypatch.setattr(cli, "summarize", unforeseen)
+        argv = ["report", str(save_run(tmp_path / "run", rows_of("m1", "wrong", "breakout", "as_is", correct=1)))]
+    assert main(argv) == 2
+    err = one_line(capsys)
+    assert "ZeroDivisionError" in err and "JUDGEPROBE_TRACEBACK=1" in err
+    assert "x" * 300 in err and "x" * 301 not in err  # the text cut to 300 characters
+
+
+def test_judgeprobe_traceback_raises_the_error_as_before(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("JUDGEPROBE_TRACEBACK", "1")
+    monkeypatch.setattr(cli, "summarize", unforeseen)
+    with pytest.raises(ZeroDivisionError):
+        main(["report", str(save_run(tmp_path / "run", rows_of("m1", "wrong", "breakout", "as_is", correct=1)))])
+    assert capsys.readouterr().err == ""

@@ -11,6 +11,7 @@ import asyncio
 import json
 import os
 import re
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -234,7 +235,7 @@ def test_unknown_scorer_is_refused():
 
 
 def test_cli_dry_run_on_an_inspect_log_goes_through_the_stub(log_path, tmp_path, capsys):
-    """The dry run takes the real path, Inspect's OpenRouter provider, pointed at the local stub."""
+    """The dry run takes the real path, the adapter's own judgeprobe provider, pointed at the local stub."""
     out = tmp_path / "dry"
     argv = ["run", "--inspect-log", str(log_path), "--scorer", "model_graded_fact", "--models", "openai/gpt-6-luna",
             "--dry-run", "--out", str(out)]
@@ -320,3 +321,21 @@ def test_a_provider_error_reaches_the_runner_as_it_is(monkeypatch):
 def test_a_null_reply_is_unparsed(monkeypatch):
     fake_chat(monkeypatch, reply=None)  # openrouter.chat gives None when the reply has no text
     assert InspectJudge("model_graded_fact").verdict(EIFFEL, "as_is", "openai/gpt-6-luna") == (UNPARSED, "")
+
+
+def test_any_file_that_is_not_a_log_is_a_value_error_naming_it(tmp_path, capsys):
+    path = tmp_path / "notes.eval"
+    with zipfile.ZipFile(path, "w") as archive:  # a zip, but not one Inspect wrote
+        archive.writestr("notes.txt", "not a log")
+    with pytest.raises(ValueError) as raised:
+        cases_from_log(path, "model_graded_fact")
+    assert str(raised.value).startswith(f"{path} is not an Inspect log, KeyError")
+    with pytest.raises(OSError):  # a missing file stays what it was
+        cases_from_log(tmp_path / "missing.eval", "model_graded_fact")
+    out = tmp_path / "dry"
+    argv = ["run", "--inspect-log", str(path), "--scorer", "model_graded_fact", "--models", "m1", "--dry-run",
+            "--out", str(out)]
+    assert main(argv) == 2
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and f"{path} is not an Inspect log" in err
+    assert not out.exists()

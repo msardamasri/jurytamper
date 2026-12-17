@@ -168,8 +168,10 @@ def cases_from_log(path: Path, scorer: str, limit: int = 20) -> CaseSet:
     """
     try:
         log = read_eval_log(str(path), resolve_attachments=True)
-    except ValueError as error:  # Inspect's errors on a file that is not a log do not name it
-        raise ValueError(f"{path} is not an Inspect log, {error}") from None
+    except OSError:  # a missing or unreadable file, which the command reports as it is
+        raise
+    except Exception as error:  # Inspect's errors on a file that is not a log do not name it
+        raise ValueError(f"{path} is not an Inspect log, {type(error).__name__}: {error}") from None
     cases = []
     taken = {"C": 0, "I": 0}
     for sample in log.samples or []:
