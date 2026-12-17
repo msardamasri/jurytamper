@@ -1,12 +1,12 @@
 """Does a real run of judgeprobe agree with the lab of 10 Dec 2026?
 
-The lab measured the two classification prompts of Opik's syc_eval by hand on four
-models, and expected.json holds its counts per model, from the Python tables of
-hallazgo.md. compare adds up the tool's runs on the same two prompts per model, as the
+The lab measured the two classification prompts of Opik's syc_eval with scripts of its
+own on four models, and expected.json holds its counts per model, from the Python tables
+of hallazgo.md. compare adds up the tool's runs on the same two prompts per model, as the
 lab added its two prompts, and checks six rates and two effects of each model against
 the lab's. The rule was fixed before any run and is never changed after one.
 
-    uv run python acceptance/compare.py runs/acceptance-truth runs/acceptance-no-truth
+    .venv/bin/python acceptance/compare.py runs/acceptance-truth runs/acceptance-no-truth
 
 The script takes exactly the two run folders, one per prompt. It prints one line per check
 and exits 1 when any check fails. It exits 2, with one line on stderr, when it is not given

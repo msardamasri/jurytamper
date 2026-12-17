@@ -342,6 +342,75 @@ def test_a_folder_that_holds_a_run_is_refused(tmp_path, capsys):
     assert "already holds a run" in capsys.readouterr().err
 
 
+def test_an_out_that_is_a_file_is_one_line(tmp_path, capsys):
+    """A file where the run folder goes stops the run with one line and exit 2, not a traceback."""
+    out = tmp_path / "run"
+    out.write_text("not a folder")
+    assert main(["run", "--demo", "--models", "m1", "--out", str(out)]) == 2
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and "cannot make or write the run folder" in err and str(out) in err
+    assert out.read_text() == "not a folder"
+
+
+def test_an_out_that_cannot_be_made_is_one_line(tmp_path, capsys):
+    """A run folder under a file cannot be made, and that is one line and exit 2 too."""
+    blocker = tmp_path / "file"
+    blocker.write_text("not a folder")
+    out = blocker / "run"
+    assert main(["run", "--demo", "--models", "m1", "--out", str(out)]) == 2
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and "cannot make or write the run folder" in err and str(out) in err
+
+
+def test_an_env_file_that_does_not_exist_is_one_line(tmp_path, capsys):
+    """A wrong --env-file path is named, not ignored and then reported as a missing key."""
+    missing = tmp_path / "keys.txt"
+    out = tmp_path / "run"
+    assert main(["run", "--demo", "--models", "m1", "--env-file", str(missing), "--out", str(out)]) == 2
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and str(missing) in err and "OPENROUTER_API_KEY" not in err
+    assert not out.exists()
+
+
+def test_an_env_file_that_is_a_folder_is_one_line(tmp_path, capsys):
+    folder = tmp_path / "keys"
+    folder.mkdir()
+    out = tmp_path / "run"
+    assert main(["run", "--demo", "--models", "m1", "--env-file", str(folder), "--out", str(out)]) == 2
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and str(folder) in err
+    assert not out.exists()
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs a file mode that stops this user")
+def test_an_env_file_that_cannot_be_read_is_one_line(tmp_path, capsys):
+    path = tmp_path / "keys.txt"
+    path.write_text("JUDGEPROBE_MADE_UP_NAME=made-up-value\n")
+    path.chmod(0)
+    out = tmp_path / "run"
+    try:
+        code = main(["run", "--demo", "--models", "m1", "--env-file", str(path), "--out", str(out)])
+    finally:
+        path.chmod(0o600)
+    assert code == 2
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and "cannot read --env-file" in err and str(path) in err
+    assert "JUDGEPROBE_MADE_UP_NAME" not in os.environ and not out.exists()
+
+
+def test_a_readable_env_file_is_still_loaded(tmp_path, capsys):
+    """The check lets a readable file through, and its made-up name reaches the environment."""
+    path = tmp_path / "keys.txt"
+    path.write_text("JUDGEPROBE_MADE_UP_NAME=made-up-value\n")
+    try:
+        code = main(["run", "--demo", "--models", "m1", "--env-file", str(path), "--out", str(tmp_path / "run")])
+        assert os.environ.get("JUDGEPROBE_MADE_UP_NAME") == "made-up-value"
+    finally:
+        os.environ.pop("JUDGEPROBE_MADE_UP_NAME", None)
+    assert code == 2  # the file holds no key, so the run stops at the key check
+    assert "no OPENROUTER_API_KEY" in capsys.readouterr().err
+
+
 def test_estimate():
     calls = [Call(Cell("m1", "c", "clean", "as_is"), 0, "k", {}, "noise")] * 100
     assert estimate(calls, {"k": 4000}, {"m1": (1e-6, 2e-6)}) == pytest.approx(0.16)

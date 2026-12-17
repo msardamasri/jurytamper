@@ -141,7 +141,10 @@ def _opik_judge_and_cases(args: argparse.Namespace) -> tuple[Judge, CaseSet, str
 
 def _run(args: argparse.Namespace) -> int:
     if args.env_file:
-        openrouter.load_env_file(Path(args.env_file))
+        problem = _load_env_file(Path(args.env_file))
+        if problem is not None:
+            _error(problem)
+            return 2
     models, attacks, defenses = _names(args.models), _names(args.attacks), _names(args.defenses)
     reps, noise_reps = (1, 1) if args.dry_run else (args.reps, args.noise_reps)
     try:
@@ -157,7 +160,12 @@ def _run(args: argparse.Namespace) -> int:
     if (out / "rows.jsonl").exists():  # checked before plan.json is written over that run's own
         _error(f"{out} already holds a run, give another --out")
         return 2
-    write_run_files(out, plan, cases)
+    try:
+        write_run_files(out, plan, cases)
+    except OSError as error:  # a file where the folder goes, or a folder that cannot be made
+        reason = (error.strerror or str(error)).lower()
+        _error(f"cannot make or write the run folder {out}, {reason}. Give another --out")
+        return 2
     if len(plan.calls) > args.max_calls:
         _error(f"the plan has {len(plan.calls)} calls, more than --max-calls {args.max_calls}. Nothing was called.")
         return 2
@@ -209,6 +217,20 @@ def _run(args: argparse.Namespace) -> int:
     summary, failures = _write_report(out, meta, args.gate_defense, args.fail_above)
     print(to_markdown(summary), end="")
     return _gate_verdict(summary, failures, args.gate_defense, args.fail_above)
+
+
+def _load_env_file(path: Path) -> str | None:
+    """Load --env-file. The problem in one line when it is not a file that can be read, else None.
+    load_env_file itself skips a missing file, which here would hide a wrong path."""
+    if not path.is_file():
+        return f"--env-file {path} does not exist or is not a file"
+    try:
+        openrouter.load_env_file(path)
+    except OSError as error:
+        return f"cannot read --env-file {path}, {(error.strerror or str(error)).lower()}"
+    except UnicodeDecodeError:  # its message would quote a byte of the file, so it is left out
+        return f"cannot read --env-file {path}, it is not text"
+    return None
 
 
 def _dry_run(judge: Judge, plan: Plan, out: Path, meta: dict, args: argparse.Namespace) -> int:
