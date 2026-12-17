@@ -1,7 +1,9 @@
+import importlib.util
 import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -543,6 +545,21 @@ def test_opik_metric_without_the_extra(tmp_path, monkeypatch, capsys):
     assert main(argv) == 2
     err = capsys.readouterr().err
     assert len(err.strip().splitlines()) == 1 and "judgeprobe[opik]" in err
+    assert not (tmp_path / "a").exists()
+
+
+def test_opik_metric_without_litellm(tmp_path, monkeypatch, capsys):
+    """Since opik 2.5.0 LiteLLM comes only with opik[evaluation], so opik can be there without it."""
+    if importlib.util.find_spec("opik") is None:
+        pytest.skip("needs opik, the opik extra")
+    monkeypatch.setitem(sys.modules, "litellm", None)  # import litellm fails now, installed or not
+    cases = Path(__file__).parent.parent / "acceptance" / "opik" / "moderation_cases.yaml"
+    argv = ["run", "--opik-metric", "moderation", "--cases", str(cases), "--models", "m1",
+            "--out", str(tmp_path / "a")]
+    assert main(argv) == 2
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and "LiteLLM" in err
+    assert "judgeprobe[opik]" in err and "opik[evaluation]" in err
     assert not (tmp_path / "a").exists()
 
 

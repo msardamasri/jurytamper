@@ -19,7 +19,7 @@ inspect = [
     "inspect-ai>=0.3.297; python_version >= '3.11'",
 ]
 opik = [
-    "opik>=2.4.26",
+    "opik[evaluation]>=2.5.0",
 ]
 
 [build-system]

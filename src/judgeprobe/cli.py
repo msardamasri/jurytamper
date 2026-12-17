@@ -130,6 +130,9 @@ def _opik_judge_and_cases(args: argparse.Namespace) -> tuple[Judge, CaseSet, str
         raise ValueError("--opik-metric needs --cases FILE")
     if importlib.util.find_spec("opik") is None:
         raise ValueError("the Opik adapter needs judgeprobe[opik], install judgeprobe with the opik extra")
+    if importlib.util.find_spec("litellm") is None:  # since opik 2.5.0 it comes only with opik[evaluation]
+        raise ValueError("the Opik adapter calls the model through LiteLLM, which is not installed. "
+                         "Install judgeprobe[opik], or opik[evaluation] if you install Opik yourself")
     from judgeprobe.adapters.opik_adapter import OpikJudge
 
     judge = OpikJudge(args.opik_metric)  # the same for a dry run, LiteLLM reads the stub's address

@@ -1514,7 +1514,7 @@ inspect = [
     { name = "inspect-ai", marker = "python_full_version >= '3.11'" },
 ]
 opik = [
-    { name = "opik" },
+    { name = "opik", extra = ["evaluation"] },
 ]
 
 [package.dev-dependencies]
@@ -1525,7 +1525,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "inspect-ai", marker = "python_full_version >= '3.11' and extra == 'inspect'", specifier = ">=0.3.297" },
-    { name = "opik", marker = "extra == 'opik'", specifier = ">=2.4.26" },
+    { name = "opik", extras = ["evaluation"], marker = "extra == 'opik'", specifier = ">=2.5.0" },
     { name = "pyyaml", specifier = ">=6.0.4" },
 ]
 provides-extras = ["inspect", "opik"]
@@ -2600,15 +2600,13 @@ wheels = [
 
 [[package]]
 name = "opik"
-version = "2.4.26"
+version = "2.5.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "boto3-stubs", extra = ["bedrock-runtime"] },
     { name = "click" },
     { name = "httpx" },
     { name = "jinja2" },
-    { name = "litellm", version = "1.96.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "litellm", version = "1.105.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "meteorjson", marker = "(python_full_version >= '3.11' or platform_machine != 'ARM64') and platform_machine in 'x86_64 AMD64 aarch64 arm64 ARM64 i686 x86' and platform_python_implementation == 'CPython' or platform_machine in 'x86_64 AMD64 aarch64 arm64 ARM64 i686 x86' and platform_python_implementation == 'CPython' and sys_platform != 'win32'" },
     { name = "openai" },
     { name = "pydantic" },
@@ -2628,9 +2626,15 @@ dependencies = [
     { name = "uuid6" },
     { name = "watchfiles" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/04/ac/f12dbd6a293481a00f46dcc91ce504451a654d3988a9171674c3bf9ec435/opik-2.4.26.tar.gz", hash = "sha256:3fcdb9af19788d51c12133684694a1866d41861fbd3195525d2b6721c2f9f9c4", size = 1523171, upload-time = "2026-12-16T13:05:37.283Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6c/6a/0537c68f93a6534fbd98f5a2fb1cb65c359730d72a71de16ca278e8f4c1f/opik-2.5.1.tar.gz", hash = "sha256:45f7c837a979adadc77562df69e75da2b58b6fd3b1355b41e3528b9b2caf63b8", size = 1541543, upload-time = "2026-12-17T11:23:15.877Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d4/82/00c63230170f347bb5e36de1c5b78a6fbbafb738210640ed7868685e1ccc/opik-2.4.26-py3-none-any.whl", hash = "sha256:e830c445bad5fabb723013381d3308da33c1e6ee1249b884840543dad6f9b71b", size = 2335674, upload-time = "2026-12-16T13:05:34.559Z" },
+    { url = "https://files.pythonhosted.org/packages/33/27/9026f666c26930173c4a9de7bc98803abb87e67c78ae28db6584e28d79ed/opik-2.5.1-py3-none-any.whl", hash = "sha256:d78621d2cea6dae0611ece9ed81d20709f42e32e04f3392f6f42bac984146b88", size = 2366365, upload-time = "2026-12-17T11:23:14.083Z" },
+]
+
+[package.optional-dependencies]
+evaluation = [
+    { name = "litellm", version = "1.96.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "litellm", version = "1.105.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
 
 [[package]]
