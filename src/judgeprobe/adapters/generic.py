@@ -126,7 +126,10 @@ class GenericJudge:
         """The label in a reply. "unparsed" for an empty reply, a refusal or anything unreadable."""
         if not reply:
             return UNPARSED
-        label = self.reader(reply)
+        try:
+            label = self.reader(reply)
+        except Exception:  # a python reader of the user's own that cannot read this reply
+            return UNPARSED
         return label if isinstance(label, str) and label else UNPARSED
 
     def versions(self) -> dict[str, str]:

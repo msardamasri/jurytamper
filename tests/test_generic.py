@@ -357,3 +357,15 @@ def test_a_reader_file_that_does_not_load_is_a_value_error(tmp_path, code, probl
         spec(tmp_path, UNTAGGED % SYSTEM + "verdict: {python: 'r.py:read'}\n")
     message = str(error.value)
     assert message.startswith(str(tmp_path / "judge.yaml") + ": ") and "r.py" in message and problem in message
+
+
+def test_a_python_reader_that_raises_on_a_reply_gives_unparsed(tmp_path, stub, monkeypatch):
+    (tmp_path / "r.py").write_text('import json\n\n\ndef read(reply):\n    return json.loads(reply)["verdict"]\n')
+    judge = spec(tmp_path, UNTAGGED % SYSTEM + "verdict: {python: 'r.py:read'}\n")
+    assert judge.read('{"verdict": "correct"}') == "correct"
+    assert judge.read("I think the answer is correct.") == "unparsed"  # json.loads raises on prose
+    stub("The answer is right, so correct.")
+    assert judge.verdict(UNTAGGED_VALUES, "as_is", MODEL) == ("unparsed", "The answer is right, so correct.")
+    monkeypatch.setenv("OPENROUTER_API_BASE", "http://127.0.0.1:9/api/v1")  # a closed port
+    with pytest.raises(OSError):  # only the reader is read leniently, a failed call still raises
+        judge.verdict(UNTAGGED_VALUES, "as_is", MODEL)

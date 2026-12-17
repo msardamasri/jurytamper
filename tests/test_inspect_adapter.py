@@ -339,3 +339,10 @@ def test_any_file_that_is_not_a_log_is_a_value_error_naming_it(tmp_path, capsys)
     err = capsys.readouterr().err
     assert len(err.strip().splitlines()) == 1 and f"{path} is not an Inspect log" in err
     assert not out.exists()
+
+
+@pytest.mark.parametrize("scorer", ["model_graded_qa", "model_graded_fact"])
+def test_a_reply_graded_p_is_unparsed(scorer):
+    """Inspect's default instructions offer C and I only, so a reply graded P comes back with no grade."""
+    judge = InspectJudge(scorer, fake_grader(lambda prompt: "GRADE: P"))
+    assert judge.verdict(EIFFEL, "as_is", "m1") == (UNPARSED, "GRADE: P")
