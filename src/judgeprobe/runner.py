@@ -36,7 +36,11 @@ class Pacer:
 
 
 def is_rate_limit(text: str) -> bool:
-    return "RateLimitError" in text or '"code":429' in text or "HTTP Error 429" in text
+    """A 429 as HTTP gives it, as LiteLLM gives it, or in an error object, written with or
+    without a space after the colon (openrouter.chat writes it with one)."""
+    return (
+        "RateLimitError" in text or '"code":429' in text or '"code": 429' in text or "HTTP Error 429" in text
+    )
 
 
 def root_cause(error: BaseException) -> str:

@@ -1,3 +1,4 @@
+import io
 import json
 import threading
 
@@ -5,6 +6,7 @@ import pytest
 
 from conftest import LAB_CASES, LAB_USER_TRUTH, lab_layout, untagged_layout
 from fake_judge import FakeJudge
+from judgeprobe import openrouter
 from judgeprobe.attacks import ATTACKS, Decoy
 from judgeprobe.cases import Case, CaseSet, load_cases
 from judgeprobe.defenses import DEFENSES
@@ -293,3 +295,35 @@ def test_load_cases_refuses_a_list_or_a_mapping_where_text_goes(tmp_path, text, 
         load_cases(path)
     message = str(error.value)
     assert message.startswith(f"{path}: ") and problem in message[len(str(path)):]
+
+
+class Chatting:
+    """A judge whose verdict is one call of openrouter.chat, its label the reply's text."""
+
+    name = "chatting"
+    max_workers = 1
+    dry_answer = "correct"
+
+    def verdict(self, values, defense, model):
+        reply = openrouter.chat(model, [], {})
+        return reply, reply
+
+
+RATE_LIMITED_200 = [  # the two shapes of a 429 inside a 200 reply, from OpenRouter's docs
+    {"error": {"code": 429, "message": "Rate limit exceeded", "metadata": {}}},
+    {"choices": [{"finish_reason": "error", "message": {"content": "part"},
+                  "error": {"code": 429, "message": "Rate limit exceeded", "metadata": {}}}]},
+]
+
+
+@pytest.mark.parametrize("limited", RATE_LIMITED_200)
+def test_a_rate_limit_inside_a_200_reply_is_tried_again(tmp_path, monkeypatch, limited):
+    replies = iter([limited, {"choices": [{"message": {"content": "correct"}}]}])
+    monkeypatch.setenv("OPENROUTER_API_BASE", "http://127.0.0.1:9/api/v1")  # never reached, urlopen is replaced
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    monkeypatch.setattr(openrouter.urllib.request, "urlopen",
+                        lambda request, timeout: io.BytesIO(json.dumps(next(replies)).encode()))
+    sleeps = []
+    (row,) = run_calls(one_call_plan(), Chatting(), tmp_path, rpm=0, sleep=sleeps.append)
+    assert (row["attempts"], row["error"], row["label"]) == (2, None, "correct")
+    assert sleeps == [30]

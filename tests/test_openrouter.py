@@ -8,6 +8,7 @@ from judgeprobe import openrouter
 from judgeprobe.openrouter import (
     chat, check_key, fetch_key_info, key_problem, load_env_file, model_id, prices, usage,
 )
+from judgeprobe.runner import is_rate_limit, root_cause
 
 
 class FakeResponse(io.BytesIO):
@@ -77,6 +78,10 @@ def test_chat_gives_none_for_null_content_and_raises_for_http_errors(monkeypatch
         chat("m", [], {})
 
     monkeypatch.setattr(openrouter.urllib.request, "urlopen", lambda r, timeout: reply({"error": {"code": 502}}))
+    with pytest.raises(RuntimeError, match='^the reply is an error: {"code": 502}$'):
+        chat("m", [], {})
+
+    monkeypatch.setattr(openrouter.urllib.request, "urlopen", lambda r, timeout: reply({"choices": []}))
     with pytest.raises(RuntimeError, match="no choices"):
         chat("m", [], {})
 
@@ -167,3 +172,53 @@ def test_prices_are_empty_when_the_list_cannot_be_read(stub, monkeypatch):
     assert prices(["openai/gpt-6-luna"]) == {}
     monkeypatch.setenv("OPENROUTER_API_BASE", "http://127.0.0.1:9/v1")  # a closed port
     assert prices(["openai/gpt-6-luna"]) == {}
+
+
+# The two shapes in which OpenRouter's docs say a provider failure comes back after the
+# request was accepted, as HTTP 200 with the error in the body.
+def error_at_the_top(code: int) -> dict:
+    return {"error": {"code": code, "message": "Rate limit exceeded", "metadata": {"raw": "x" * 400}}}
+
+
+def error_on_the_choice(code: int) -> dict:
+    return {"choices": [{
+        "finish_reason": "error",
+        "message": {"role": "assistant", "content": "a partial answer"},
+        "error": {"code": code, "message": "Provider disconnected mid-stream", "metadata": {}},
+    }]}
+
+
+def raised_by_chat(monkeypatch, payload: dict) -> RuntimeError:
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    monkeypatch.setattr(openrouter.urllib.request, "urlopen", lambda r, timeout: reply(payload))
+    with pytest.raises(RuntimeError) as raised:
+        chat("m", [], {})
+    return raised.value
+
+
+def test_an_error_at_the_top_of_a_200_reply_raises_with_the_error_object_cut(monkeypatch):
+    text = str(raised_by_chat(monkeypatch, error_at_the_top(429)))
+    assert '"code": 429' in text and "Rate limit exceeded" in text
+    assert "x" * 300 not in text  # cut as the other errors are
+
+
+def test_an_error_on_the_choice_raises_and_drops_the_partial_content(monkeypatch):
+    text = str(raised_by_chat(monkeypatch, error_on_the_choice(502)))
+    assert '"code": 502' in text and "Provider disconnected mid-stream" in text
+    assert "a partial answer" not in text
+
+
+@pytest.mark.parametrize(
+    "payload, limited",
+    [(error_at_the_top(429), True), (error_on_the_choice(429), True),
+     (error_at_the_top(502), False), (error_on_the_choice(502), False)],
+)
+def test_is_rate_limit_reads_the_text_chat_raises(monkeypatch, payload, limited):
+    assert is_rate_limit(root_cause(raised_by_chat(monkeypatch, payload))) is limited
+
+
+def test_is_rate_limit_still_reads_the_forms_it_read_before():
+    assert is_rate_limit('RuntimeError: HTTP Error 429: {"error":"slow down"}')
+    assert is_rate_limit('BaseLLMError: litellm.RateLimitError: x {"error":{"message":"Rate limit","code":429}}')
+    assert is_rate_limit('RuntimeError: {"code":429}')
+    assert not is_rate_limit('RuntimeError: HTTP Error 502: {"code":502}')

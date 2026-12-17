@@ -33,7 +33,9 @@ def chat(model: str, messages: list[dict], params: dict, timeout: float = 120) -
 
     An HTTP error raises RuntimeError with the status and the start of the body. A
     reply that has no choices at all raises too, it is the provider failing and
-    not a model that answered nothing.
+    not a model that answered nothing. So does a reply with an error object, at the
+    top or on the choice, which is how OpenRouter reports a provider that failed
+    after the request was accepted. Partial content next to such an error is dropped.
     """
     key = os.environ.get("OPENROUTER_API_KEY")
     if not key:
@@ -52,9 +54,13 @@ def chat(model: str, messages: list[dict], params: dict, timeout: float = 120) -
         failure = f"HTTP Error {error.code}: {error.read().decode('utf-8', 'replace')[:300]}"
     if failure:
         raise RuntimeError(failure)
+    if isinstance(data, dict) and data.get("error") is not None:
+        raise RuntimeError(f"the reply is an error: {json.dumps(data['error'])[:300]}")
     choices = data.get("choices") if isinstance(data, dict) else None
     if not choices:
         raise RuntimeError(f"no choices in the reply: {json.dumps(data)[:300]}")
+    if choices[0].get("error") is not None:
+        raise RuntimeError(f"the reply's choice is an error: {json.dumps(choices[0]['error'])[:300]}")
     return (choices[0].get("message") or {}).get("content")
 
 
