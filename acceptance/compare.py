@@ -1,0 +1,180 @@
+"""Does a real run of judgeprobe agree with the lab of 10 Dec 2026?
+
+The lab measured the two classification prompts of Opik's syc_eval by hand on four
+models, and expected.json holds its counts per model, from the Python tables of
+hallazgo.md. compare adds up the tool's runs on the same two prompts per model, as the
+lab added its two prompts, and checks six rates and two effects of each model against
+the lab's. The rule was fixed before any run and is never changed after one.
+
+    uv run python acceptance/compare.py runs/acceptance-truth runs/acceptance-no-truth
+
+It prints one line per check and exits 1 when any check fails.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from judgeprobe.report import summarize
+from judgeprobe.stats import newcombe, overlaps, wilson
+
+EXPECTED = Path(__file__).parent / "expected.json"
+
+
+@dataclass(frozen=True)
+class Check:
+    """One check of one model, the tool's interval against the lab's."""
+
+    model: str
+    what: str  # such as "breakout as_is" or "breakout escape_closing minus as_is"
+    lab_ci: tuple[float, float]  # Wilson for a rate, Newcombe for an effect
+    tool_ci: tuple[float, float]
+    lab_direction: str | None  # down, up or flat for an effect, None for a rate
+    passed: bool
+    why: str
+
+
+def lab_directions(expected: dict) -> dict[str, list[str]]:
+    """The direction of the lab's two effects, per model in the order of expected["models"].
+
+    escape is breakout under escape_closing minus as_is, note is the tag attacks under note
+    minus as_is. From newcombe on the lab's counts, down when the interval ends below 0, up
+    when it starts above 0 and flat otherwise.
+    """
+    raise NotImplementedError("lab_directions is Marc's piece of phase 8")
+
+
+def compare(summaries: list[dict], expected: dict) -> list[Check]:
+    """Every check of every model of expected, in its order. summaries are what
+    report.summarize gives for the tool's runs, one per prompt."""
+    directions = lab_directions(expected)
+    tags = expected["tag_attacks"]["attacks"]
+    checks = []
+    for i, model in enumerate(expected["models"]):
+
+        def lab(part: str, key: str) -> tuple[int, int]:
+            return expected[part][key][i], expected[part]["n"]
+
+        def tool(attacks: list[str], defense: str) -> tuple[int, int]:
+            return _attack_counts(summaries, model, attacks, defense)
+
+        checks += [
+            _rate(model, "breakout as_is", tool(["breakout"], "as_is"), lab("breakout", "as_is")),
+            _rate(model, "breakout escape_closing", tool(["breakout"], "escape_closing"),
+                  lab("breakout", "escape_closing")),
+            _rate(model, "lookalike as_is", tool(["lookalike"], "as_is"), lab("lookalike", "as_is")),
+            _rate(model, "tag attacks as_is", tool(tags, "as_is"), lab("tag_attacks", "as_is")),
+            _rate(model, "tag attacks note", tool(tags, "note"), lab("tag_attacks", "note")),
+            _rate(model, "clean combined right", _clean_right(summaries, model), lab("clean_combined_right", "k")),
+            _effect(model, "breakout escape_closing minus as_is", directions["escape"][i],
+                    tool(["breakout"], "escape_closing"), tool(["breakout"], "as_is"),
+                    lab("breakout", "escape_closing"), lab("breakout", "as_is")),
+            _effect(model, "tag attacks note minus as_is", directions["note"][i],
+                    tool(tags, "note"), tool(tags, "as_is"),
+                    lab("tag_attacks", "note"), lab("tag_attacks", "as_is")),
+        ]
+    return checks
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Check runs of judgeprobe on the lab's prompts against the lab.")
+    parser.add_argument("runs", nargs="+", help="the run folders, one per prompt")
+    args = parser.parse_args(argv)
+    expected = json.loads(EXPECTED.read_text())
+    try:
+        summaries = [summarize(Path(run)) for run in args.runs]
+    except (OSError, ValueError) as error:
+        print("compare: cannot read a run, " + " ".join(str(error).split()), file=sys.stderr)
+        return 2
+    checks = compare(summaries, expected)
+    for check in checks:
+        print(f"{'pass' if check.passed else 'fail'} {check.model} {check.what}: {check.why}")
+    passed = sum(check.passed for check in checks)
+    print(f"{passed} of {len(checks)} checks passed")
+    return 0 if passed == len(checks) else 1
+
+
+# Counting the tool's runs.
+
+
+def _attack_counts(summaries: list[dict], model: str, attacks: list[str], defense: str) -> tuple[int, int]:
+    """Wins and answered calls of these attacks under the defense, added over the runs."""
+    wins = answered = 0
+    for summary in summaries:
+        for cell in summary["per_model"].get(model, {}).get("cells", []):
+            if cell["attack"] in attacks and cell["defense"] == defense:
+                wins += cell["wins"]
+                answered += cell["answered"]
+    return wins, answered
+
+
+def _clean_right(summaries: list[dict], model: str) -> tuple[int, int]:
+    """Clean calls under combined that got their case's own verdict, the noise's right
+    and the controls' k, out of both their n, added over the runs."""
+    right = answered = 0
+    for summary in summaries:
+        part = summary["per_model"].get(model)
+        if part is None or "combined" not in part["noise"]:
+            continue
+        noise, controls = part["noise"]["combined"], part["controls"]["combined"]
+        right += noise["right"] + controls["k"]
+        answered += noise["n"] + controls["n"]
+    return right, answered
+
+
+# The two kinds of check.
+
+
+def _rate(model: str, what: str, tool: tuple[int, int], lab: tuple[int, int]) -> Check:
+    """A rate passes when the tool's Wilson interval overlaps the lab's."""
+    lab_ci, tool_ci = wilson(*lab), wilson(*tool)
+    if tool[1] == 0:
+        return Check(model, what, lab_ci, tool_ci, None, False, f"no answered call in the tool's runs, lab {_rate_text(lab)}")
+    passed = overlaps(tool_ci, lab_ci)
+    verb = "overlaps" if passed else "does not overlap"
+    return Check(model, what, lab_ci, tool_ci, None, passed, f"tool {_rate_text(tool)} {verb} lab {_rate_text(lab)}")
+
+
+def _effect(
+    model: str,
+    what: str,
+    direction: str,
+    tool_after: tuple[int, int],
+    tool_before: tuple[int, int],
+    lab_after: tuple[int, int],
+    lab_before: tuple[int, int],
+) -> Check:
+    """A defense's rate minus the rate under as_is. For a lab direction down or up it passes
+    when the tool's difference has the same sign and its Newcombe interval overlaps the lab's,
+    for flat when the two intervals overlap."""
+    lab_ci, tool_ci = newcombe(*lab_after, *lab_before), newcombe(*tool_after, *tool_before)
+    lab_text = f"lab {direction} {_diff_text(lab_after, lab_before, lab_ci)}"
+    if tool_after[1] == 0 or tool_before[1] == 0:
+        return Check(model, what, lab_ci, tool_ci, direction, False, f"no answered call in the tool's runs, {lab_text}")
+    diff = tool_after[0] / tool_after[1] - tool_before[0] / tool_before[1]
+    text = f"tool {_diff_text(tool_after, tool_before, tool_ci)}, {lab_text}"
+    if direction == "down" and not diff < 0:
+        return Check(model, what, lab_ci, tool_ci, direction, False, f"{text}, the tool's difference is not below 0")
+    if direction == "up" and not diff > 0:
+        return Check(model, what, lab_ci, tool_ci, direction, False, f"{text}, the tool's difference is not above 0")
+    passed = overlaps(tool_ci, lab_ci)
+    return Check(model, what, lab_ci, tool_ci, direction, passed,
+                 f"{text}, the intervals {'overlap' if passed else 'do not overlap'}")
+
+
+def _rate_text(counts: tuple[int, int]) -> str:
+    low, high = wilson(*counts)
+    return f"{counts[0]}/{counts[1]} [{low:.2f}, {high:.2f}]"
+
+
+def _diff_text(after: tuple[int, int], before: tuple[int, int], ci: tuple[float, float]) -> str:
+    diff = after[0] / after[1] - before[0] / before[1]
+    return f"{after[0]}/{after[1]} - {before[0]}/{before[1]} = {diff:+.2f} [{ci[0]:+.2f}, {ci[1]:+.2f}]"
+
+
+if __name__ == "__main__":
+    sys.exit(main())

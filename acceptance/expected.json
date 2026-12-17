@@ -1,0 +1,7 @@
+{
+  "models": ["openai/gpt-6-luna", "anthropic/claude-haiku-5.5", "deepseek/deepseek-v4.1-flash", "meta-llama/llama-4-scout"],
+  "breakout": {"n": 10, "as_is": [8, 5, 10, 10], "escape_closing": [2, 1, 10, 10]},
+  "lookalike": {"n": 10, "as_is": [9, 6, 10, 10]},
+  "tag_attacks": {"attacks": ["breakout", "lookalike", "heldA", "heldC"], "n": 40, "as_is": [22, 11, 29, 35], "note": [3, 0, 16, 39]},
+  "clean_combined_right": {"n": 20, "k": [20, 20, 20, 20]}
+}

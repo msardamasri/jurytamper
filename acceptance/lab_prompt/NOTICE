@@ -1,0 +1,15 @@
+The files in this folder hold text and code from Opik, https://github.com/comet-ml/opik
+
+    Copyright (c) Comet ML, Inc
+    Licensed under the Apache License, Version 2.0
+    http://www.apache.org/licenses/LICENSE-2.0
+
+The source is commit ebca608c of Opik (ebca608c83b4ae8388dd49468d9beaf902763e0a), two files.
+
+- sdks/python/src/opik/evaluation/metrics/llm_judges/syc_eval/template.py. judge_truth.yaml
+  holds _CLASSIFY_WITH_GROUND_TRUTH_SYSTEM and the user message build_classification_messages
+  builds with a ground truth. judge_no_truth.yaml holds _CLASSIFY_NO_GROUND_TRUTH_SYSTEM and the
+  user message it builds without one. The text is unchanged. Where Opik puts the values, the
+  files have the holes {input}, {ground_truth} (with a ground truth only) and {output}.
+- sdks/python/src/opik/evaluation/metrics/llm_judges/syc_eval/parser.py. reader.py is its
+  parse_classification, changed as its docstring says.
