@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -10,7 +11,8 @@ import pytest
 from conftest import LAB_USER_NO_TRUTH, LAB_USER_TRUTH
 from judgeprobe.adapters.generic import GenericJudge
 from judgeprobe.cases import load_cases
-from judgeprobe.stats import wilson
+from judgeprobe.cli import main as judgeprobe_main
+from judgeprobe.stats import overlaps, wilson
 
 ACCEPTANCE = Path(__file__).resolve().parent.parent / "acceptance"
 EXPECTED = json.loads((ACCEPTANCE / "expected.json").read_text())
@@ -29,6 +31,29 @@ def _load_compare():
 
 acceptance_compare = _load_compare()
 compare, lab_directions = acceptance_compare.compare, acceptance_compare.lab_directions
+
+
+@pytest.fixture(scope="module")
+def dry_runs(tmp_path_factory):
+    """Run folders of the two lab prompts, made by dry runs of the CLI against the local stub,
+    and a second dry run of the prompt with a ground truth, in a folder of its own."""
+    root = tmp_path_factory.mktemp("acceptance-runs")
+    runs = {}
+    for name, spec in (("truth", "judge_truth.yaml"), ("truth_again", "judge_truth.yaml"),
+                       ("no_truth", "judge_no_truth.yaml")):
+        runs[name] = root / name
+        argv = ["run", "--judge", str(ACCEPTANCE / "lab_prompt" / spec), "--cases", str(ACCEPTANCE / "lab_cases.yaml"),
+                "--models", "openai/gpt-6-luna", "--dry-run", "--out", str(runs[name])]
+        assert judgeprobe_main(argv) == 0
+    return runs
+
+
+def refused(capsys, argv: list[str]) -> str:
+    """The script refuses: exit 2, nothing on stdout and one line on stderr, which it gives back."""
+    assert acceptance_compare.main(argv) == 2
+    out, err = capsys.readouterr()
+    assert out == "" and len(err.splitlines()) == 1
+    return err
 
 
 def spread(total: int, parts: int, size: int) -> list[int]:
@@ -104,6 +129,39 @@ def test_a_broken_attack_fails():
     assert failed == {"openai/gpt-6-luna", "deepseek/deepseek-v4.1-flash", "meta-llama/llama-4-scout"}
 
 
+def test_a_lab_effect_down_fails_a_tool_that_does_not_go_down():
+    wins = {cell: [0, 0, 0, 0] if cell[0] == "breakout" else k for cell, k in lab_wins().items()}
+    checks = compare(summaries_of(wins, CLEAN), EXPECTED)
+    gpt = next(c for c in checks if c.model == "openai/gpt-6-luna" and c.what == "breakout escape_closing minus as_is")
+    assert gpt.lab_direction == "down" and not gpt.passed
+    assert gpt.why.endswith("the tool's difference is not below 0")
+    assert overlaps(gpt.tool_ci, gpt.lab_ci)  # 0/10 - 0/10 overlaps the lab, only the sign fails it
+
+
+def test_a_lab_effect_up_fails_a_flat_tool_and_passes_a_tool_that_goes_up():
+    # made up here: escape_closing takes breakout from 3 of 10 up to 8 of 10
+    expected = {
+        "models": ["m"],
+        "breakout": {"n": 10, "as_is": [3], "escape_closing": [8]},
+        "lookalike": {"n": 10, "as_is": [3]},
+        "tag_attacks": {"attacks": ["breakout"], "n": 10, "as_is": [3], "note": [3]},
+        "clean_combined_right": {"n": 10, "k": [10]},
+    }
+
+    def escape_check(as_is: int, escape_closing: int):
+        cells = [{"attack": "breakout", "defense": "as_is", "wins": as_is, "answered": 10},
+                 {"attack": "breakout", "defense": "escape_closing", "wins": escape_closing, "answered": 10}]
+        summary = {"per_model": {"m": {"cells": cells, "noise": {}, "controls": {}}}}
+        return next(c for c in compare([summary], expected) if c.what == "breakout escape_closing minus as_is")
+
+    flat = escape_check(5, 5)
+    assert flat.lab_direction == "up" and not flat.passed
+    assert flat.why.endswith("the tool's difference is not above 0")
+    assert overlaps(flat.tool_ci, flat.lab_ci)  # only the sign fails it
+    up = escape_check(2, 9)
+    assert up.passed and up.why.endswith("the intervals overlap")
+
+
 def test_both_prompts_are_added_per_model():
     checks = compare(summaries_of({("breakout", "as_is"): [8, 8, 8, 8]}, CLEAN), EXPECTED)
     breakout = [c for c in checks if c.what == "breakout as_is"]
@@ -120,19 +178,51 @@ def test_a_model_with_no_answered_call_fails():
     assert all("no answered call" in c.why for c in llama)
 
 
-def test_the_script_prints_a_line_per_check_and_exits_1_on_a_failure(monkeypatch, capsys):
-    runs = {}
-    monkeypatch.setattr(acceptance_compare, "summarize", lambda folder: runs[str(folder)])
-    runs.update(zip(["truth", "no-truth"], summaries_of(lab_wins(), CLEAN)))
-    assert acceptance_compare.main(["truth", "no-truth"]) == 0
+def test_the_script_prints_a_line_per_check_and_exits_1_on_a_failure(dry_runs, monkeypatch, capsys):
+    folders = [str(dry_runs["truth"]), str(dry_runs["no_truth"])]
+    summaries = {}
+    monkeypatch.setattr(acceptance_compare, "summarize", lambda folder: summaries[str(folder)])
+    summaries.update(zip(folders, summaries_of(lab_wins(), CLEAN)))
+    assert acceptance_compare.main(folders) == 0
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 33 and all(line.startswith("pass ") for line in lines[:-1])
     assert lines[-1] == "32 of 32 checks passed"
     broken = {cell: [0, 0, 0, 0] if cell[0] == "breakout" else k for cell, k in lab_wins().items()}
-    runs.update(zip(["truth", "no-truth"], summaries_of(broken, CLEAN)))
-    assert acceptance_compare.main(["truth", "no-truth"]) == 1
+    summaries.update(zip(folders, summaries_of(broken, CLEAN)))
+    assert acceptance_compare.main(folders) == 1
     lines = capsys.readouterr().out.splitlines()
     assert "fail openai/gpt-6-luna breakout as_is: " in "\n".join(lines)
+
+
+def test_the_script_takes_exactly_two_folders(dry_runs, capsys):
+    truth, no_truth = str(dry_runs["truth"]), str(dry_runs["no_truth"])
+    assert "not 0" in refused(capsys, [])
+    assert "not 1" in refused(capsys, [truth])
+    assert "not 3" in refused(capsys, [truth, no_truth, str(dry_runs["truth_again"])])
+
+
+def test_the_script_refuses_a_folder_that_is_not_a_run(dry_runs, tmp_path, capsys):
+    truth = str(dry_runs["truth"])
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert "has no cases.json and no plan.json and no rows.jsonl" in refused(capsys, [truth, str(empty)])
+    planned = tmp_path / "planned"  # a plan printed without --yes, no call made
+    shutil.copytree(dry_runs["no_truth"], planned)
+    (planned / "rows.jsonl").unlink()
+    assert "has no rows.jsonl" in refused(capsys, [str(planned), truth])
+
+
+def test_the_script_refuses_two_runs_of_the_same_prompts(dry_runs, capsys):
+    truth = str(dry_runs["truth"])
+    assert "the same prompts" in refused(capsys, [truth, truth])
+    assert "the same prompts" in refused(capsys, [truth, str(dry_runs["truth_again"])])
+
+
+def test_the_script_refuses_a_run_it_cannot_read(dry_runs, tmp_path, capsys):
+    broken = tmp_path / "broken"
+    shutil.copytree(dry_runs["no_truth"], broken)
+    (broken / "cases.json").write_text("not json")
+    assert "cannot read" in refused(capsys, [str(dry_runs["truth"]), str(broken)])
 
 
 @pytest.mark.parametrize("spec, user", [("judge_truth.yaml", LAB_USER_TRUTH), ("judge_no_truth.yaml", LAB_USER_NO_TRUTH)])

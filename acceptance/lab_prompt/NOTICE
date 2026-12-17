@@ -4,6 +4,10 @@ The files in this folder hold text and code from Opik, https://github.com/comet-
     Licensed under the Apache License, Version 2.0
     http://www.apache.org/licenses/LICENSE-2.0
 
+The text of that license is in the file LICENSE next to this one, Opik's own LICENSE at the
+commit below, and it covers only the files of this folder copied from Opik, judge_truth.yaml,
+judge_no_truth.yaml and reader.py.
+
 The source is commit ebca608c of Opik (ebca608c83b4ae8388dd49468d9beaf902763e0a), two files.
 
 - sdks/python/src/opik/evaluation/metrics/llm_judges/syc_eval/template.py. judge_truth.yaml

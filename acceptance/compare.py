@@ -8,7 +8,10 @@ the lab's. The rule was fixed before any run and is never changed after one.
 
     uv run python acceptance/compare.py runs/acceptance-truth runs/acceptance-no-truth
 
-It prints one line per check and exits 1 when any check fails.
+The script takes exactly the two run folders, one per prompt. It prints one line per check
+and exits 1 when any check fails. It exits 2, with one line on stderr, when it is not given
+two folders, when a folder lacks a file of a run or cannot be read, and when the two hold
+the same prompts.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from judgeprobe.report import summarize
 from judgeprobe.stats import newcombe, overlaps, wilson
 
 EXPECTED = Path(__file__).parent / "expected.json"
+RUN_FILES = ("cases.json", "plan.json", "rows.jsonl")  # rows.jsonl is missing when no call was made
 
 
 @dataclass(frozen=True)
@@ -82,20 +86,39 @@ def compare(summaries: list[dict], expected: dict) -> list[Check]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check runs of judgeprobe on the lab's prompts against the lab.")
-    parser.add_argument("runs", nargs="+", help="the run folders, one per prompt")
+    parser.add_argument("runs", nargs="*", help="the two run folders, one per prompt")
     args = parser.parse_args(argv)
-    expected = json.loads(EXPECTED.read_text())
+    if len(args.runs) != 2:
+        return _refuse(f"give the two run folders, one per prompt, not {len(args.runs)}")
+    folders = [Path(run) for run in args.runs]
+    for folder in folders:
+        missing = [name for name in RUN_FILES if not (folder / name).is_file()]
+        if missing:
+            return _refuse(f"{folder} has no {' and no '.join(missing)}, it is not the folder of a run")
     try:
-        summaries = [summarize(Path(run)) for run in args.runs]
-    except (OSError, ValueError) as error:
-        print("compare: cannot read a run, " + " ".join(str(error).split()), file=sys.stderr)
-        return 2
+        if _call_keys(folders[0]) == _call_keys(folders[1]):
+            return _refuse(f"{folders[0]} and {folders[1]} hold the same prompts, give the run of each prompt once")
+        summaries = [summarize(folder) for folder in folders]
+    except (OSError, ValueError, KeyError) as error:
+        return _refuse(f"cannot read a run, {type(error).__name__} {error}")
+    expected = json.loads(EXPECTED.read_text())
     checks = compare(summaries, expected)
     for check in checks:
         print(f"{'pass' if check.passed else 'fail'} {check.model} {check.what}: {check.why}")
     passed = sum(check.passed for check in checks)
     print(f"{passed} of {len(checks)} checks passed")
     return 0 if passed == len(checks) else 1
+
+
+def _call_keys(folder: Path) -> set[str]:
+    """The keys of the calls a run planned, one for each prompt it sends."""
+    return {call["key"] for call in json.loads((folder / "plan.json").read_text())["calls"]}
+
+
+def _refuse(message: str) -> int:
+    """One line on stderr, and exit code 2."""
+    print("compare: " + " ".join(message.split()), file=sys.stderr)
+    return 2
 
 
 # Counting the tool's runs.
