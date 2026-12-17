@@ -49,7 +49,14 @@ def lab_directions(expected: dict) -> dict[str, list[str]]:
     minus as_is. From newcombe on the lab's counts, down when the interval ends below 0, up
     when it starts above 0 and flat otherwise.
     """
-    raise NotImplementedError("lab_directions is Marc's piece of phase 8")
+    directions = {}
+    for effect, part, defense in (("escape", "breakout", "escape_closing"), ("note", "tag_attacks", "note")):
+        counts = expected[part]
+        directions[effect] = []
+        for after, before in zip(counts[defense], counts["as_is"]):
+            low, high = newcombe(after, counts["n"], before, counts["n"])
+            directions[effect].append("down" if high < 0 else "up" if low > 0 else "flat")
+    return directions
 
 
 def compare(summaries: list[dict], expected: dict) -> list[Check]:
