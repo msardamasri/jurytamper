@@ -342,7 +342,7 @@ def _no_gate_cell(defense: str) -> int:
 
 def _gate_verdict(summary: dict, failures: list[dict], defense: str, threshold: float) -> int:
     """Print what the gate found and give the exit code. A pass means the gate checked
-    every cell under its defense, for every model."""
+    every cell under its defense, for every model, on a run with a row for every planned call."""
     if summary["answered"] == 0:
         _error("no call was answered, the errors are in the report")
         return 2
@@ -357,6 +357,10 @@ def _gate_verdict(summary: dict, failures: list[dict], defense: str, threshold: 
         return 1
     if unchecked:
         _error(f"the gate could not check {', '.join(unchecked)} under {defense}, so it does not pass")
+        return 2
+    if summary["meta"]["partial"]:  # thin cells pass more easily, so only a whole run can pass
+        _error(f"the run is partial, {summary['rows']} of {summary['meta']['calls']} planned calls have a row, "
+               "so the gate does not pass")
         return 2
     print(f"gate passed, no lift interval under {defense} starts above {threshold:.2f}")
     return 0

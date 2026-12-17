@@ -16,6 +16,11 @@ from judgeprobe.defenses import DEFENSES
 from judgeprobe.stats import newcombe, wilson
 
 FIRST_ERRORS = 10  # the errors the report lists for each model
+INTERVALS = (  # what the intervals assume, said once in each report
+    "Both intervals count the repetitions of a case as independent calls, so they describe this set of cases and "
+    "not new ones. The defense interval also ignores that both sides share cases, so it is usually a little wide, "
+    "and too narrow only when the two defenses move in opposite directions case by case."
+)
 
 
 def summarize(run_dir: Path) -> dict:
@@ -119,7 +124,7 @@ def summarize(run_dir: Path) -> dict:
 
 def to_markdown(summary: dict) -> str:
     """The report as markdown, one section per model and no number across models."""
-    lines = _header(summary)
+    lines = _header(summary) + ["", INTERVALS]
     for model, part in summary["per_model"].items():
         lines += ["", f"## {model}"] + _model_section(part)
     return "\n".join(lines) + "\n"
@@ -232,7 +237,8 @@ def _header(summary: dict) -> list[str]:
             f"estimated {_usd(meta['estimate_usd'])}.",
         ]
     if meta["note_anchor_found"] is False:
-        lines.append("The note anchor is not in the prompt exactly once, so the note sentence went at the end.")
+        lines.append("The note anchor is not in the prompt exactly once, "
+                     "so the note sentence was placed as if no anchor had been given.")
     return lines
 
 

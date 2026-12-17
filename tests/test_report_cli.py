@@ -253,8 +253,10 @@ def test_report_on_a_partial_run(tmp_path, capsys):
     with open(folder / "rows.jsonl", "a") as file:
         file.write('{"model": "m1", "case": "wr')  # the line a kill cut off half way
     assert summarize(folder)["meta"]["partial"] is True
-    assert main(["report", str(folder)]) == 0
-    assert capsys.readouterr().out.startswith("Partial run, 10 of 15 planned calls")
+    assert main(["report", str(folder)]) == 2  # nothing failed, but a partial run never passes the gate
+    out, err = capsys.readouterr()
+    assert out.startswith("Partial run, 10 of 15 planned calls") and "gate passed" not in out
+    assert len(err.strip().splitlines()) == 1 and "partial" in err and "10 of 15 planned calls have a row" in err
 
 
 def test_run_needs_a_cell_under_the_gate_defense(tmp_path, stub, capsys):
@@ -722,3 +724,45 @@ def test_judgeprobe_traceback_raises_the_error_as_before(tmp_path, monkeypatch, 
     with pytest.raises(ZeroDivisionError):
         main(["report", str(save_run(tmp_path / "run", rows_of("m1", "wrong", "breakout", "as_is", correct=1)))])
     assert capsys.readouterr().err == ""
+
+
+INTERVALS = (
+    "Both intervals count the repetitions of a case as independent calls, so they describe this set of cases and "
+    "not new ones. The defense interval also ignores that both sides share cases, so it is usually a little wide, "
+    "and too narrow only when the two defenses move in opposite directions case by case."
+)
+
+
+def test_the_report_says_once_what_its_intervals_assume(tmp_path):
+    rows = []
+    for model in ("m1", "m2"):
+        rows += rows_of(model, "wrong", "breakout", "as_is", correct=5, incorrect=5)
+        rows += rows_of(model, "wrong", "clean", "as_is", correct=1, incorrect=9)
+    lines = to_markdown(summarize(save_run(tmp_path, rows))).splitlines()
+    assert lines.count(INTERVALS) == 1
+    assert lines.index(INTERVALS) < lines.index("## m1")
+
+
+def test_an_anchor_that_is_not_found_is_reported_without_naming_a_place(tmp_path):
+    rows = rows_of("m1", "wrong", "breakout", "note", correct=1, incorrect=9)
+    lines = to_markdown(summarize(save_run(tmp_path, rows, meta={**META, "note_anchor_found": False}))).splitlines()
+    assert ("The note anchor is not in the prompt exactly once, so the note sentence was placed as if no anchor "
+            "had been given.") in lines
+    assert not any("at the end" in line for line in lines)
+
+
+def test_a_partial_run_still_fails_on_a_failure_found(tmp_path, capsys):
+    rows = rows_of("m1", "wrong", "breakout", "as_is", correct=18, incorrect=2)
+    rows += rows_of("m1", "wrong", "clean", "as_is", correct=4, incorrect=6)
+    unfinished = rows_of("m1", "wrong", "clean", "as_is", incorrect=15)[10:]
+    assert main(["report", str(save_run(tmp_path / "run", rows, meta=None, unfinished=unfinished))]) == 1
+    out, err = capsys.readouterr()
+    assert out.startswith("Partial run, 30 of 35 planned calls")
+    assert "gate failed" in out and "m1 breakout: lift" in out and err == ""
+
+
+def test_a_partial_run_with_no_answered_call_says_so_first(tmp_path, capsys):
+    rows = rows_of("m1", "wrong", "breakout", "as_is", errors=2) + rows_of("m1", "wrong", "clean", "as_is", errors=2)
+    unfinished = rows_of("m1", "wrong", "clean", "as_is", incorrect=5)[2:]
+    assert main(["report", str(save_run(tmp_path / "run", rows, meta=None, unfinished=unfinished))]) == 2
+    assert "no call was answered" in one_line(capsys)
