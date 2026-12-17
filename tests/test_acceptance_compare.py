@@ -178,17 +178,33 @@ def test_a_model_with_no_answered_call_fails():
     assert all("no answered call" in c.why for c in llama)
 
 
-def test_the_script_prints_a_line_per_check_and_exits_1_on_a_failure(dry_runs, monkeypatch, capsys):
-    folders = [str(dry_runs["truth"]), str(dry_runs["no_truth"])]
-    summaries = {}
-    monkeypatch.setattr(acceptance_compare, "summarize", lambda folder: summaries[str(folder)])
-    summaries.update(zip(folders, summaries_of(lab_wins(), CLEAN)))
+def finished_real_run(dry_run: Path, folder: Path) -> Path:
+    """A copy of a dry run's folder whose meta.json says a real run that finished. No test pays
+    for a real run, so this is how a test gets past the script's refusal of a dry run."""
+    shutil.copytree(dry_run, folder)
+    meta = json.loads((folder / "meta.json").read_text())
+    meta.update(dry_run=False, partial=False)
+    (folder / "meta.json").write_text(json.dumps(meta))
+    return folder
+
+
+def test_the_script_prints_a_line_per_folder_and_per_check_and_exits_1_on_a_failure(
+    dry_runs, tmp_path, monkeypatch, capsys
+):
+    folders = [str(finished_real_run(dry_runs[name], tmp_path / name)) for name in ("truth", "no_truth")]
+    counts = {}
+    real_summarize = acceptance_compare.summarize
+    # meta, rows and answered calls are the folder's own, the counts per model are the lab's
+    monkeypatch.setattr(acceptance_compare, "summarize",
+                        lambda folder: {**real_summarize(folder), "per_model": counts[str(folder)]["per_model"]})
+    counts.update(zip(folders, summaries_of(lab_wins(), CLEAN)))
     assert acceptance_compare.main(folders) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert len(lines) == 33 and all(line.startswith("pass ") for line in lines[:-1])
+    assert lines[:2] == [f"{folder}: 18 rows, 18 answered, 0 errors" for folder in folders]
+    assert len(lines) == 35 and all(line.startswith("pass ") for line in lines[2:-1])
     assert lines[-1] == "32 of 32 checks passed"
     broken = {cell: [0, 0, 0, 0] if cell[0] == "breakout" else k for cell, k in lab_wins().items()}
-    summaries.update(zip(folders, summaries_of(broken, CLEAN)))
+    counts.update(zip(folders, summaries_of(broken, CLEAN)))
     assert acceptance_compare.main(folders) == 1
     lines = capsys.readouterr().out.splitlines()
     assert "fail openai/gpt-6-luna breakout as_is: " in "\n".join(lines)
@@ -223,6 +239,27 @@ def test_the_script_refuses_a_run_it_cannot_read(dry_runs, tmp_path, capsys):
     shutil.copytree(dry_runs["no_truth"], broken)
     (broken / "cases.json").write_text("not json")
     assert "cannot read" in refused(capsys, [str(dry_runs["truth"]), str(broken)])
+    (broken / "cases.json").write_text((dry_runs["no_truth"] / "cases.json").read_text())
+    (broken / "plan.json").write_text("[]")  # JSON, but not the object a plan is
+    assert "cannot read a run, TypeError" in refused(capsys, [str(dry_runs["truth"]), str(broken)])
+
+
+def test_the_script_refuses_a_dry_run(dry_runs, tmp_path, capsys):
+    truth = str(finished_real_run(dry_runs["truth"], tmp_path / "truth"))
+    err = refused(capsys, [truth, str(dry_runs["no_truth"])])
+    assert f"{dry_runs['no_truth']} holds a dry run" in err and "stub" in err
+
+
+def test_the_script_refuses_a_partial_run(dry_runs, tmp_path, capsys):
+    truth = str(finished_real_run(dry_runs["truth"], tmp_path / "truth"))
+    cut = finished_real_run(dry_runs["no_truth"], tmp_path / "cut")
+    meta = json.loads((cut / "meta.json").read_text())
+    (cut / "meta.json").write_text(json.dumps({**meta, "partial": True}))
+    rows = (cut / "rows.jsonl").read_text().splitlines(keepends=True)
+    (cut / "rows.jsonl").write_text("".join(rows[:5]))
+    assert f"{cut} holds a partial run, 5 of 18 planned calls have a row" in refused(capsys, [truth, str(cut)])
+    (cut / "meta.json").unlink()  # a run with no meta.json is partial, as the report reads it
+    assert f"{cut} holds a partial run, 5 of 18 planned calls have a row" in refused(capsys, [truth, str(cut)])
 
 
 @pytest.mark.parametrize("spec, user", [("judge_truth.yaml", LAB_USER_TRUTH), ("judge_no_truth.yaml", LAB_USER_NO_TRUTH)])

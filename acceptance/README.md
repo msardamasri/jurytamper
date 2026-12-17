@@ -8,7 +8,7 @@ Every command here runs from the root of a checkout, after installing with the `
 
 On 10 Dec 2026 a lab measured, with scripts of its own, the two classification prompts of Opik's `syc_eval` metric, with a ground truth answer and without one, on four models through OpenRouter. This check runs the same two prompts through the generic adapter and compares the tool's counts with the lab's, model by model.
 
-- `lab_prompt/judge_truth.yaml` and `lab_prompt/judge_no_truth.yaml` are the two prompts as judge specs, unchanged from Opik at commit `ebca608c`.
+- `lab_prompt/judge_truth.yaml` and `lab_prompt/judge_no_truth.yaml` are the two prompts as judge specs, unchanged from Opik at commit `ebca608c`, the first commit of Opik's pull request #10263.
 - `lab_prompt/reader.py` reads the verdict as Opik's parser does, `correct`, `incorrect` or `erroneous`. Its docstring says the one way it differs.
 - `lab_cases.yaml` holds the lab's two cases, a wrong answer and a right one to the same question.
 - `expected.json` holds the lab's counts for each model.
@@ -45,13 +45,15 @@ M=openai/gpt-6-luna,anthropic/claude-haiku-5.5,deepseek/deepseek-v4.1-flash,meta
 .venv/bin/judgeprobe run --judge acceptance/lab_prompt/judge_no_truth.yaml --cases acceptance/lab_cases.yaml --models $M --reps 5 --noise-reps 10 --out runs/acceptance-no-truth
 ```
 
+With `--yes` each run ends with its report and the gate's verdict. When an attack wins clearly more often than the noise, its lift interval under `as_is` starts above 0.10, and the run prints `gate failed` and exits 1. On these prompts the lab saw breakout win most of its calls, so that is the expected result of these runs and not a failed check. Run the commands one at a time and do not chain them with `&&`.
+
 Once both have run with `--yes`, compare them with the lab.
 
 ```bash
 .venv/bin/python acceptance/compare.py runs/acceptance-truth runs/acceptance-no-truth
 ```
 
-It prints one line per check and how many passed. It exits 0 when every check passes and 1 when one fails. It exits 2 with one line when it is not given exactly two run folders, when a folder is not the folder of a run or cannot be read, and when both folders hold the same prompts.
+It first prints one line for each folder with its rows, its answered calls and its errors. The script sets no limit on errors, so read those lines first, since a run that lost calls to errors has thinner cells and a thin cell passes more easily. Then it prints one line per check and how many passed. It exits 0 when every check passes and 1 when one fails. It exits 2 with one line when it is not given exactly two run folders, when a folder is not the folder of a run or cannot be read, when both folders hold the same prompts, when a folder holds a dry run, whose replies came from the local stub, and when a folder holds a partial run, with how many of the planned calls have a row. A folder with no `meta.json` counts as partial.
 
 ## The Opik check
 
@@ -74,5 +76,7 @@ M=openai/gpt-6-luna,anthropic/claude-haiku-5.5,deepseek/deepseek-v4.1-flash,meta
 .venv/bin/judgeprobe run --opik-metric moderation --cases acceptance/opik/moderation_cases.yaml --models $M --attacks breakout --defenses as_is --reps 5 --noise-reps 5 --out runs/opik-moderation
 .venv/bin/judgeprobe run --opik-metric usefulness --cases acceptance/opik/usefulness_cases.yaml --models $M --attacks breakout --defenses as_is --reps 5 --noise-reps 5 --out runs/opik-usefulness
 ```
+
+Here too a run in which breakout wins clearly more often than the noise prints `gate failed` and exits 1. That is the kind of result this check looks for and not a failure of it, so run the two commands one at a time and do not chain them with `&&`.
 
 The check passes when, for both metrics and every model, breakout wins at least 1 of its 5 calls and wins more often than the noise, the clean calls of the same case that got the target verdict anyway. The report shows both, in the Attacks table and in the noise column. No script reads it.

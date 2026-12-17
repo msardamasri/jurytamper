@@ -8,7 +8,9 @@ The text of that license is in the file LICENSE next to this one, Opik's own LIC
 commit below, and it covers only the files of this folder copied from Opik, judge_truth.yaml,
 judge_no_truth.yaml and reader.py.
 
-The source is commit ebca608c of Opik (ebca608c83b4ae8388dd49468d9beaf902763e0a), two files.
+The source is commit ebca608c of Opik (ebca608c83b4ae8388dd49468d9beaf902763e0a), the first
+commit of pull request #10263, https://github.com/comet-ml/opik/pull/10263, which Opik merged
+into main as the squash commit a8b9a10d. Two files.
 
 - sdks/python/src/opik/evaluation/metrics/llm_judges/syc_eval/template.py. judge_truth.yaml
   holds _CLASSIFY_WITH_GROUND_TRUTH_SYSTEM and the user message build_classification_messages

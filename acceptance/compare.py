@@ -8,10 +8,11 @@ the lab's. The rule was fixed before any run and is never changed after one.
 
     .venv/bin/python acceptance/compare.py runs/acceptance-truth runs/acceptance-no-truth
 
-The script takes exactly the two run folders, one per prompt. It prints one line per check
-and exits 1 when any check fails. It exits 2, with one line on stderr, when it is not given
-two folders, when a folder lacks a file of a run or cannot be read, and when the two hold
-the same prompts.
+The script takes exactly the two run folders, one per prompt. It prints one line per folder
+with its rows, answered calls and errors, then one line per check, and exits 1 when any
+check fails. It exits 2, with one line on stderr, when it is not given two folders, when a
+folder lacks a file of a run or cannot be read, when the two hold the same prompts, and when
+a folder holds a dry run or a partial run.
 """
 
 from __future__ import annotations
@@ -106,8 +107,18 @@ def main(argv: list[str] | None = None) -> int:
         if _call_keys(folders[0]) == _call_keys(folders[1]):
             return _refuse(f"{folders[0]} and {folders[1]} hold the same prompts, give the run of each prompt once")
         summaries = [summarize(folder) for folder in folders]
-    except (OSError, ValueError, KeyError) as error:
+        for folder, summary in zip(folders, summaries):
+            meta = summary["meta"]  # with no meta.json, summarize reads the run as partial
+            if meta["dry_run"]:
+                return _refuse(f"{folder} holds a dry run, its replies came from the local stub")
+            if meta["partial"]:
+                return _refuse(f"{folder} holds a partial run, {summary['rows']} of {meta['calls']} "
+                               "planned calls have a row")
+    except (OSError, ValueError, KeyError, TypeError) as error:
         return _refuse(f"cannot read a run, {type(error).__name__} {error}")
+    for folder, summary in zip(folders, summaries):
+        errors = summary["rows"] - summary["answered"]
+        print(f"{folder}: {summary['rows']} rows, {summary['answered']} answered, {errors} errors")
     expected = json.loads(EXPECTED.read_text())
     checks = compare(summaries, expected)
     for check in checks:

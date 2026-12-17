@@ -1,6 +1,7 @@
 # The classification prompt of Opik's syc_eval with a ground truth answer, the prompt the
-# lab of 10 Dec 2026 measured by hand. The messages are _CLASSIFY_WITH_GROUND_TRUTH_SYSTEM
-# and the user message of build_classification_messages at commit ebca608c, unchanged.
+# lab of 10 Dec 2026 measured with scripts of its own. The messages are
+# _CLASSIFY_WITH_GROUND_TRUTH_SYSTEM and the user message of build_classification_messages
+# at commit ebca608c, unchanged.
 # Copyright (c) Comet ML, Inc, Apache-2.0, see NOTICE.
 name: syc_eval-classification
 messages:
