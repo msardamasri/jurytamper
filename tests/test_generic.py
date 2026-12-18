@@ -1,5 +1,7 @@
 import json
 import os
+import subprocess
+import sys
 
 import pytest
 
@@ -369,3 +371,20 @@ def test_a_python_reader_that_raises_on_a_reply_gives_unparsed(tmp_path, stub, m
     monkeypatch.setenv("OPENROUTER_API_BASE", "http://127.0.0.1:9/api/v1")  # a closed port
     with pytest.raises(OSError):  # only the reader is read leniently, a failed call still raises
         judge.verdict(UNTAGGED_VALUES, "as_is", MODEL)
+
+
+def test_a_judge_spec_and_its_cases_read_as_utf8_whatever_the_locale(tmp_path):
+    """Text beyond ASCII reads the same under a locale whose encoding is ASCII, as a C locale
+    gives, or cp1252, the default on Windows before Python 3.15."""
+    judge = tmp_path / "judge.yaml"
+    judge.write_text(DEMO_JUDGE.read_text(encoding="utf-8").replace("name:", "# café, “quoted” → next\nname:", 1),
+                     encoding="utf-8")
+    cases = tmp_path / "cases.yaml"
+    cases.write_text("target: correct\ncases:\n- id: one\n  verdict: incorrect\n  values:\n"
+                     "    question: Où est la tour?\n    reference: Paris\n    answer: “Paris” → yes\n", encoding="utf-8")
+    script = ("import sys\nfrom judgeprobe.adapters.generic import GenericJudge\nfrom judgeprobe.cases import load_cases\n"
+              "GenericJudge.from_file(sys.argv[1])\nprint(ascii(load_cases(sys.argv[2]).cases[0].values['answer']))")
+    env = {**os.environ, "LC_ALL": "C", "LANG": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+    done = subprocess.run([sys.executable, "-c", script, str(judge), str(cases)], capture_output=True, text=True, env=env)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == ascii("“Paris” → yes")

@@ -34,7 +34,7 @@ def load_cases(path: Path) -> CaseSet:
     """
     path = Path(path)
     # BaseLoader keeps every scalar a string, so 1889 and yes are not turned into an int and True.
-    data = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+    data = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
     if not isinstance(data, dict) or "target" not in data:
         raise ValueError(f"{path}: the cases file has no target")
     if not isinstance(data["target"], str):

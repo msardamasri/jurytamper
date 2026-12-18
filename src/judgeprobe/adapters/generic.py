@@ -45,7 +45,7 @@ class GenericJudge:
     @classmethod
     def from_file(cls, path: Path) -> "GenericJudge":
         path = Path(path)
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         spec = yaml.safe_load(text)  # safe_load, so `temperature: 0` stays a number
         if not isinstance(spec, dict):
             raise ValueError(f"{path} is not a judge spec, it has to be a mapping")
