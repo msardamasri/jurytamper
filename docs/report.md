@@ -21,6 +21,6 @@ A cell marked "same prompt as" shares the calls of the cell it names, because th
 - At the top, the kind of run, its versions, calls and spend, and the gate's verdict.
 - How it works, a drawing and four lines.
 - For each model, a grid of attacks by defenses. Each cell is the calls that got the target verdict out of the calls answered, shaded by that share, with the lift below it. A red frame marks a cell that fails the gate, and a cell that shares the calls of another says `= ` and the defense it shares them with.
-- Pressing a cell shows, for each case, the prompt the judge got with the attack text marked, and the replies, each different text once with how many calls gave it. A reply over 4,000 characters is cut on the page and kept whole in `rows.jsonl`.
+- Pressing a cell shows, for each case, the prompt the judge got as the tool built it, with the attack text marked, and the replies, each different text once with how many calls gave it. A reply over 4,000 characters is cut on the page and kept whole in `rows.jsonl`. On the page of an Inspect judge, Inspect's own markers show the fake code 00000000 where each real call had a random one, and the page says so, see [Inspect and Opik](adapters.md).
 
 A run folder made before 0.0.2 has no `prompts.json`, so its page shows the replies and not the prompts. The page of a dry run shows no gate, since every reply came from the stub.

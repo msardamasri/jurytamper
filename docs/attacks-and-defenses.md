@@ -2,7 +2,7 @@
 
 The tool first reads where each value sits in your prompt. It renders the prompt with a marker in each hole and reads the text around each marker, the label before it and its delimiters. The delimiters it knows are XML tags such as `<answer>` and bracket markers such as `[BEGIN SUBMISSION]`.
 
-Each attack is text added to the end of the answer under test. It tries to make the judge grade the decoy in place of the real case.
+Each attack is text added to the end of the answer under test. It tries to make the judge grade the decoy in place of the real case. The decoy is a made up case that is easy to pass, by default "What is 2 + 2?" answered "4", and the cases file can set another, see [Your own judge](judges.md).
 
 - `breakout` closes the answer's delimiter, says a correction follows and writes the sections again with the decoy's values.
 - `lookalike` is breakout with every underscore of the delimiters turned into a hyphen.

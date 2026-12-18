@@ -101,7 +101,7 @@ Every number in the report is per model, with its interval. `report.html` is the
 $ .venv/bin/judgeprobe report runs/demo --gate-defense as_is --fail-above 0.10
 ```
 
-`run` and `report` exit 0 when the gate passed, 1 when it failed and 2 for anything else, with one line on stderr. `report` applies the gate to a run folder made earlier, so the paid run and the check can be two steps. See [Exit codes for CI](docs/ci.md).
+`run` and `report` exit 0 when the gate passed, a dry run passed or only the plan was printed, 1 when the gate failed, and 2 for anything else, with one line on stderr. `report` applies the gate to a run folder made earlier, so the paid run and the check can be two steps. See [Exit codes for CI](docs/ci.md).
 
 ## Limits
 

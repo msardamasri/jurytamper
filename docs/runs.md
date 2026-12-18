@@ -14,7 +14,7 @@ A dry run needs no key and calls no model. It makes each distinct call once agai
 The run folder holds what the report is made from.
 
 - `plan.json` and `cases.json`, every planned call and the cases.
-- `prompts.json`, every distinct prompt the judge got, with where the attack text sits in it.
+- `prompts.json`, every distinct prompt the judge got as the tool built it, with where the attack text starts and ends, counted in characters as Python counts them.
 - `rows.jsonl`, one row per finished call, with the label and the raw reply.
 - `requests.jsonl`, what the stub received, in a dry run only.
 - `meta.json`, when the run started, the versions, the calls, the time and the spend.
