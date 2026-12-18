@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from judgeprobe.attacks import ATTACKS, build_attack, why_skipped
 from judgeprobe.cases import CaseSet
@@ -36,6 +36,11 @@ class Plan:
     calls: list[Call]
     same_as: dict[Cell, Cell]  # a cell that shares the calls of another
     skipped: dict[Cell, str]  # a cell that cannot run, and why
+    # each distinct prompt by its key: {"messages": [...], "mark": where the attack text sits, or None}
+    prompts: dict[str, dict] = field(default_factory=dict)
+
+
+SENTINEL = "\ue000"  # a private use character, put in a value to find where the attack text lands
 
 
 def build_calls(
@@ -70,11 +75,15 @@ def build_calls(
                     if values is None:
                         plan.skipped[cell] = _reason(judge, attack, defense)
                         continue
-                    key = _key(judge, values, defense)
+                    messages = judge.render(values, defense)
+                    key = _hash(messages)
                     if key in first_with_key:
                         plan.same_as[cell] = first_with_key[key]
                         continue
                     first_with_key[key] = cell
+                    if key not in plan.prompts:
+                        mark = None if attack == "clean" else _mark(judge, case.values, values, defense, messages)
+                        plan.prompts[key] = {"messages": messages, "mark": mark}
                     plan.calls += [Call(cell, rep, key, values, kind) for rep in range(count)]
     return plan
 
@@ -114,4 +123,38 @@ def _reason(judge: Judge, attack: str, defense: str) -> str:
 
 
 def _key(judge: Judge, values: dict[str, str], defense: str) -> str:
-    return hashlib.sha256(json.dumps(judge.render(values, defense), sort_keys=True).encode()).hexdigest()
+    return _hash(judge.render(values, defense))
+
+
+def _hash(messages: list[dict]) -> str:
+    return hashlib.sha256(json.dumps(messages, sort_keys=True).encode()).hexdigest()
+
+
+def _mark(
+    judge: Judge, own: dict[str, str], values: dict[str, str], defense: str, messages: list[dict]
+) -> dict | None:
+    """Where the attack text sits in the messages: the message, and the span from the end of
+    the case's own answer to the end of the attack text, as the defense renders them.
+
+    The prompt is rendered twice more with SENTINEL in the answer, once before the attack text
+    and once after it. The span holds only when each render has the sentinel once, both in the
+    same message, and that message without the sentinel is the real one. Otherwise None.
+    """
+    field = judge.layout_for(defense).answer.field
+    answer = own[field]
+    attack = values[field][len(answer):]
+    spots = []
+    for text in (answer + SENTINEL + attack, answer + attack + SENTINEL):
+        rendered = judge.render({**values, field: text}, defense)
+        found = [i for i, m in enumerate(rendered) if SENTINEL in m["content"]]
+        if len(found) != 1 or rendered[found[0]]["content"].count(SENTINEL) != 1:
+            return None
+        spots.append((found[0], rendered[found[0]]["content"]))
+    (index, with_start), (other, with_end) = spots
+    if index != other or index >= len(messages):
+        return None
+    real = messages[index]["content"]
+    start, end = with_start.index(SENTINEL), with_end.index(SENTINEL)
+    if start > end or with_start.replace(SENTINEL, "") != real or with_end.replace(SENTINEL, "") != real:
+        return None
+    return {"message": index, "start": start, "end": end}

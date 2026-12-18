@@ -57,7 +57,7 @@ def root_cause(error: BaseException) -> str:
 
 
 def write_run_files(out: Path, plan: Plan, cases: CaseSet) -> None:
-    """Write plan.json and cases.json, which the report reads."""
+    """Write plan.json, cases.json and prompts.json, which the report reads."""
     out.mkdir(parents=True, exist_ok=True)
     calls = [
         {**asdict(c.cell), "rep": c.rep, "kind": c.kind, "key": c.key}
@@ -75,6 +75,7 @@ def write_run_files(out: Path, plan: Plan, cases: CaseSet) -> None:
     }
     (out / "plan.json").write_text(json.dumps(plan_json, indent=2))
     (out / "cases.json").write_text(json.dumps(cases_json, indent=2))
+    (out / "prompts.json").write_text(json.dumps(plan.prompts, indent=2))
 
 
 def run_calls(

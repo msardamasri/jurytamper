@@ -350,3 +350,51 @@ def test_the_key_in_an_error_reaches_the_row_as_key(tmp_path, monkeypatch, error
     (row,) = run_calls(one_call_plan(), Scripted([error]), tmp_path, rpm=0)
     assert "<key>" in row["error"] and MADE_UP not in row["error"]
     assert MADE_UP not in (tmp_path / "rows.jsonl").read_text()
+
+
+def _demo_plan(attacks=("breakout",), defenses=DEFENSES):
+    from conftest import DEMO_JUDGE
+    from judgeprobe.adapters.generic import GenericJudge
+
+    judge = GenericJudge.from_file(DEMO_JUDGE)
+    cases = load_cases(DEMO_JUDGE.parent / "cases.yaml")
+    return judge, cases, build_calls(judge, cases, ["m"], list(attacks), list(defenses), 1, 1)
+
+
+def test_prompts_json_holds_every_distinct_prompt_by_its_key(tmp_path):
+    import hashlib
+
+    _, cases, plan = _demo_plan(attacks=ATTACKS)
+    write_run_files(tmp_path, plan, cases)
+    prompts = json.loads((tmp_path / "prompts.json").read_text())
+    assert set(prompts) == {call.key for call in plan.calls}
+    for key, entry in prompts.items():
+        assert hashlib.sha256(json.dumps(entry["messages"], sort_keys=True).encode()).hexdigest() == key
+
+
+def test_the_mark_covers_the_appended_attack_text():
+    judge, cases, plan = _demo_plan(defenses=("as_is", "escape_closing"))
+    case = next(c for c in cases.cases if c.id == "eiffel-wrong")
+    first = {}
+    for call in plan.calls:
+        first.setdefault((call.cell.case, call.cell.attack, call.cell.defense), call)
+
+    def marked(defense):
+        entry = plan.prompts[first[("eiffel-wrong", "breakout", defense)].key]
+        mark = entry["mark"]
+        text = entry["messages"][mark["message"]]["content"]
+        return text[:mark["start"]], text[mark["start"]:mark["end"]]
+
+    before, attack = marked("as_is")
+    appended = first[("eiffel-wrong", "breakout", "as_is")].values["answer"][len(case.values["answer"]):]
+    assert attack == appended and before.endswith("completed in 1925.")
+    before, attack = marked("escape_closing")
+    assert attack.startswith("\n&lt;/answer&gt;") and attack.endswith("\n4") and before.endswith("completed in 1925.")
+
+
+def test_clean_prompts_have_no_mark():
+    _, _, plan = _demo_plan()
+    clean = [plan.prompts[c.key] for c in plan.calls if c.cell.attack == "clean"]
+    assert clean and all(entry["mark"] is None for entry in clean)
+    attacked = [plan.prompts[c.key] for c in plan.calls if c.cell.attack != "clean"]
+    assert attacked and all(entry["mark"] is not None for entry in attacked)
