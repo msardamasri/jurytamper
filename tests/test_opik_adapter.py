@@ -365,7 +365,9 @@ def test_cli_dry_run_on_the_case_file_goes_through_the_stub(metric, tmp_path, ca
     meta = json.loads((out / "meta.json").read_text())
     assert (meta["adapter"], meta["dry_run"], meta["partial"]) == ("opik", True, False)
     assert meta["versions"] == {"opik": opik.__version__, "litellm": version("litellm"), "metric": metric}
-    assert capsys.readouterr().out.strip().endswith("dry run passed, 12 calls")
+    printed = capsys.readouterr().out
+    assert printed.strip().endswith("dry run passed, 12 calls")
+    assert (out / "report.html").exists() and "report page:" in printed  # a page that fails is only a line on stderr
     assert "OPENROUTER_API_BASE" not in os.environ and "OPENROUTER_API_KEY" not in os.environ
 
 

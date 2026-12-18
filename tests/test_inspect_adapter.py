@@ -252,7 +252,9 @@ def test_cli_dry_run_on_an_inspect_log_goes_through_the_stub(log_path, tmp_path,
     assert (meta["adapter"], meta["dry_run"], meta["partial"]) == ("inspect", True, False)
     assert meta["versions"] == {"inspect_ai": inspect_ai.__version__, "scorer": "model_graded_fact"}
     assert meta["note_anchor_found"] is True and (out / "report.md").exists()
-    assert capsys.readouterr().out.strip().endswith(f"dry run passed, {len(rows)} calls")
+    printed = capsys.readouterr().out
+    assert printed.strip().endswith(f"dry run passed, {len(rows)} calls")
+    assert (out / "report.html").exists() and "report page:" in printed  # a page that fails is only a line on stderr
     assert "OPENROUTER_API_BASE" not in os.environ and "OPENROUTER_API_KEY" not in os.environ
 
 
