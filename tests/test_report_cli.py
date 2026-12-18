@@ -10,6 +10,7 @@ import pytest
 from conftest import DEMO_JUDGE
 import judgeprobe
 from judgeprobe import cli, openrouter
+from judgeprobe import page as page_module
 from judgeprobe.adapters.generic import GenericJudge
 from judgeprobe.attacks import ATTACKS
 from judgeprobe.cli import main
@@ -817,6 +818,36 @@ def test_report_html_writes_the_page_and_says_where(tmp_path, capsys):
     out = capsys.readouterr().out
     assert f"report page: {folder / 'report.html'}" in out and out.rstrip().splitlines()[-1].startswith("  m1 breakout")
     assert '"state":"failed"' in (folder / "report.html").read_text(encoding="utf-8")
+
+
+def test_a_page_that_cannot_be_built_leaves_the_report_and_the_verdict(tmp_path, stub, monkeypatch, capsys):
+    stub("VERDICT: INCORRECT")
+    monkeypatch.setattr(page_module, "ASSETS", tmp_path / "no-assets")
+    out = tmp_path / "run"
+    argv = ["run", "--demo", "--models", "m1", "--yes", "--rpm", "0", "--reps", "1", "--noise-reps", "1"]
+    assert main(argv + ["--out", str(out)]) == 0
+    printed = capsys.readouterr()
+    assert "gate passed" in printed.out and "report page:" not in printed.out
+    assert printed.err.startswith("judgeprobe: cannot write the report page")
+    assert (out / "report.md").exists() and not (out / "report.html").exists()
+
+
+def test_a_dry_run_whose_page_cannot_be_built_still_passes(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(page_module, "ASSETS", tmp_path / "no-assets")
+    out = tmp_path / "dry"
+    assert main(["run", "--demo", "--models", "openai/gpt-6-luna", "--dry-run", "--out", str(out)]) == 0
+    printed = capsys.readouterr()
+    assert "dry run passed" in printed.out and "report page:" not in printed.out
+    assert printed.err.startswith("judgeprobe: cannot write the report page") and not (out / "report.html").exists()
+
+
+def test_report_html_says_when_the_page_cannot_be_built(tmp_path, capsys):
+    folder = save_run(tmp_path, rows_of("m1", "wrong", "breakout", "as_is", incorrect=5)
+                      + rows_of("m1", "wrong", "clean", "as_is", incorrect=10))
+    (folder / "prompts.json").write_text("{not json")
+    assert main(["report", str(folder), "--html"]) == 2
+    assert capsys.readouterr().err.startswith(f"judgeprobe: cannot build the page from {folder},")
+    assert not (folder / "report.html").exists()
 
 
 def test_report_without_html_writes_nothing(tmp_path, capsys):

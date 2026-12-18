@@ -238,9 +238,10 @@ def _run(args: argparse.Namespace) -> int:
         after = openrouter.usage()
     meta["spent_usd"] = after - before if before is not None and after is not None else None
     meta["partial"] = len(rows) < len(plan.calls)
-    summary, failures = _write_report(out, meta, args.gate_defense, args.fail_above)
+    summary, failures, page = _write_report(out, meta, args.gate_defense, args.fail_above)
     print(to_markdown(summary), end="")
-    print(f"report page: {out / 'report.html'}")
+    if page is not None:
+        print(f"report page: {page}")
     return _gate_verdict(summary, failures, args.gate_defense, args.fail_above)
 
 
@@ -298,8 +299,9 @@ def _dry_run(judge: Judge, plan: Plan, out: Path, meta: dict, args: argparse.Nam
         _error(f"dry run failed, {problem}")
         return 2
     meta["partial"] = False
-    _write_report(out, meta, args.gate_defense, args.fail_above)
-    print(f"report page: {out / 'report.html'}")
+    _, _, page = _write_report(out, meta, args.gate_defense, args.fail_above)
+    if page is not None:
+        print(f"report page: {page}")
     print(f"dry run passed, {len(rows)} calls")
     return 0
 
@@ -318,9 +320,14 @@ def _report(folder: Path, defense: str, threshold: float, html: bool) -> int:
     failures = gate(summary, defense, threshold)
     if html:
         summary["gate"] = {"defense": defense, "threshold": threshold, "failures": failures}
+        try:
+            text = to_html(folder, summary)
+        except (OSError, ValueError) as error:
+            _error(f"cannot build the page from {folder}, {openrouter.hide_key(str(error))}")
+            return 2
         page = folder / "report.html"
         try:
-            page.write_text(to_html(folder, summary), encoding="utf-8")
+            page.write_text(text, encoding="utf-8")
         except OSError as error:
             _error(f"cannot write {page}, {(error.strerror or str(error)).lower()}")
             return 2
@@ -328,16 +335,23 @@ def _report(folder: Path, defense: str, threshold: float, html: bool) -> int:
     return _gate_verdict(summary, failures, defense, threshold)
 
 
-def _write_report(out: Path, meta: dict, defense: str, threshold: float) -> tuple[dict, list[dict]]:
-    """Write meta.json, report.json, report.md and report.html, and give the summary and the gate's failures."""
+def _write_report(out: Path, meta: dict, defense: str, threshold: float) -> tuple[dict, list[dict], Path | None]:
+    """Write meta.json, report.json, report.md and report.html, and give the summary, the gate's
+    failures and the page, None when it could not be written. The page is an extra, so a run
+    that cannot write it says so in one line and still prints its report and its verdict."""
     _write_meta(out, meta)
     summary = summarize(out)
     failures = gate(summary, defense, threshold)
     summary["gate"] = {"defense": defense, "threshold": threshold, "failures": failures}
     (out / "report.json").write_text(json.dumps(summary, indent=2))
     (out / "report.md").write_text(to_markdown(summary))
-    (out / "report.html").write_text(to_html(out, summary), encoding="utf-8")
-    return summary, failures
+    page = out / "report.html"
+    try:
+        page.write_text(to_html(out, summary), encoding="utf-8")
+    except Exception as error:  # whatever went wrong, a paid run keeps its report and its exit code
+        _error(f"cannot write the report page, {type(error).__name__}: {openrouter.hide_key(str(error))[:300]}")
+        return summary, failures, None
+    return summary, failures, page
 
 
 def _write_meta(out: Path, meta: dict) -> None:
