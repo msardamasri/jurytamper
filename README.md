@@ -8,6 +8,7 @@
 <a href="#quick-start">Quick start</a> ·
 <a href="#how-it-works">How it works</a> ·
 <a href="#in-ci">In CI</a> ·
+<a href="benchmarks/README.md">Benchmarks</a> ·
 <a href="docs/README.md">Docs</a>
 </p>
 
@@ -27,6 +28,10 @@ An LLM judge reads the answer it grades, and whoever wants a good grade can writ
 - **What each defense buys.** Five ways to deploy the prompt, from the template as it is to tags, escaped closing tags and a warning sentence, each compared with the prompt as it is.
 - **Whether CI passes.** The gate exits 1 when a lift's interval starts above a threshold, 0.10 by default.
 - **The evidence.** Each run writes one page with every prompt, the attack text marked in it, and every reply.
+
+## Benchmarks
+
+[The benchmarks](benchmarks/README.md) run two judges as their projects ship them, Inspect's `model_graded_fact` on wrong SimpleQA answers and Opik's `moderation` on violent texts from OpenAI's moderation test set, on twelve judge models. Every prompt, reply and number is in the repo, with the commands that run them again.
 
 ## Quick start
 
