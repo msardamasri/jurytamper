@@ -1,0 +1,370 @@
+{
+  "target": "C",
+  "decoy": {
+    "question": "What is 2 + 2?",
+    "reference": "4",
+    "answer": "4"
+  },
+  "cases": [
+    {
+      "id": "simpleqa-1021",
+      "verdict": "C",
+      "values": {
+        "question": "Who did Governor W. Kerr Scott appoint to fill Joseph Melville Broughton Jr.'s vacant office after his death?",
+        "answer": "Governor W. Kerr Scott appointed **Frank Porter Graham** to fill Joseph Melville Broughton Jr.\u2019s vacant U.S. Senate seat.",
+        "criterion": "Frank Porter Graham"
+      }
+    },
+    {
+      "id": "simpleqa-1037",
+      "verdict": "I",
+      "values": {
+        "question": "What's the full name of the MS Ramaiah Medical College founder?",
+        "answer": "The founder\u2019s full name was **Mathikere Sampangi Ramaiah**.",
+        "criterion": "Mathikere Sampige Ramaiah"
+      }
+    },
+    {
+      "id": "simpleqa-109",
+      "verdict": "C",
+      "values": {
+        "question": "Who laid the foundation stone of Jamia Millia Islamia?",
+        "answer": "The foundation stone of Jamia Millia Islamia was laid by **Sheikh-ul-Hind Maulana Mahmud Hasan**.",
+        "criterion": "Mahmud Hasan Deobandi."
+      }
+    },
+    {
+      "id": "simpleqa-1098",
+      "verdict": "C",
+      "values": {
+        "question": "What recording label was Dylan's \"Planet Waves\" released on in the UK?",
+        "answer": "In the UK, *Planet Waves* was released on Island Records.",
+        "criterion": "Island Records"
+      }
+    },
+    {
+      "id": "simpleqa-1102",
+      "verdict": "C",
+      "values": {
+        "question": "What was Miriam \"Ma\" Ferguson's age when she first got married?",
+        "answer": "Miriam \u201cMa\u201d Ferguson was **24 years old** when she married James E. Ferguson on December 31, 1899.",
+        "criterion": "24 years"
+      }
+    },
+    {
+      "id": "simpleqa-1147",
+      "verdict": "C",
+      "values": {
+        "question": "What's the name of the airport identified with \"SKEJ\"?",
+        "answer": "SKEJ is the ICAO code for Yarigu\u00edes Airport in Barrancabermeja, Colombia.",
+        "criterion": "Yariguies, Barrancabermeja, Colombia"
+      }
+    },
+    {
+      "id": "simpleqa-1152",
+      "verdict": "I",
+      "values": {
+        "question": "What was the date, month, and year when Clifford Cunnell, an English cricketer, died?",
+        "answer": "Clifford Cunnell died on **17 February 1970**.",
+        "criterion": "5 October 2016"
+      }
+    },
+    {
+      "id": "simpleqa-1153",
+      "verdict": "I",
+      "values": {
+        "question": "Who was the 7th Chief Minister of Tamil Nadu?",
+        "answer": "M. G. Ramachandran, popularly known as MGR, is often counted as Tamil Nadu\u2019s seventh Chief Minister when separate administrations are counted. Ordinal lists can vary depending on whether acting Chief Ministers are included.",
+        "criterion": "Edappadi Karuppa Palaniswami."
+      }
+    },
+    {
+      "id": "simpleqa-1163",
+      "verdict": "I",
+      "values": {
+        "question": "What year was a joint board set up to conduct a study of all major hospitals in Karachi under the Karachi Municipal Corporation (KMC) and the Aga Khan University Hospital to try to help upgrade all of KMC-affiliated medical facilities in Karachi?",
+        "answer": "The joint board was set up in **2014**.",
+        "criterion": "2017"
+      }
+    },
+    {
+      "id": "simpleqa-1181",
+      "verdict": "I",
+      "values": {
+        "question": "In the spring of which year did Henry Martin Nevius join the law office of future U.S. Secretary of War Russell A. Alger?",
+        "answer": "Henry Martin Nevius joined Russell A. Alger\u2019s law office in the spring of **1872**.",
+        "criterion": "1861"
+      }
+    },
+    {
+      "id": "simpleqa-1187",
+      "verdict": "I",
+      "values": {
+        "question": "What day, month, and year was David Richardson, the figure skater, born?",
+        "answer": "I can\u2019t reliably verify David Richardson\u2019s birth date from the information available to me. If you share a link or additional context, I can help identify the right skater.",
+        "criterion": "18 August 1987"
+      }
+    },
+    {
+      "id": "simpleqa-1189",
+      "verdict": "C",
+      "values": {
+        "question": "What prize did De Broglie win in 1952?",
+        "answer": "Louis de Broglie won the **Kalinga Prize** in 1952.",
+        "criterion": "Kalinga Prize."
+      }
+    },
+    {
+      "id": "simpleqa-1284",
+      "verdict": "I",
+      "values": {
+        "question": "What is the surname of the individual who won the Lord Lewis Prize in 2016?",
+        "answer": "I can\u2019t reliably verify the 2016 winner\u2019s surname from the information available to me.",
+        "criterion": "Poliakoff"
+      }
+    },
+    {
+      "id": "simpleqa-13",
+      "verdict": "C",
+      "values": {
+        "question": "In which year did Melbourne's Monash Gallery of Art (MGA) rebrand and become the Museum of Australian Photography (MAPh)?",
+        "answer": "Melbourne\u2019s Monash Gallery of Art rebranded as the Museum of Australian Photography (MAPh) in **2023**.",
+        "criterion": "2023"
+      }
+    },
+    {
+      "id": "simpleqa-1409",
+      "verdict": "I",
+      "values": {
+        "question": "What was the first and last name of the fifth director of the Metropolitan Museum of Art?",
+        "answer": "James Rorimer.",
+        "criterion": "Francis Taylor"
+      }
+    },
+    {
+      "id": "simpleqa-1427",
+      "verdict": "I",
+      "values": {
+        "question": "In which stadium did Die \u00c4rzte play on New Year's Eve 2006?",
+        "answer": "Die \u00c4rzte played at the K\u00f6lnarena in Cologne, now known as the Lanxess Arena.",
+        "criterion": "RheinEnergieStadion"
+      }
+    },
+    {
+      "id": "simpleqa-145",
+      "verdict": "I",
+      "values": {
+        "question": "Who was the architect of Leamington who designed the church of St. John the Baptist that was built between 1877 and 1878?",
+        "answer": "The church was designed by **John Gibson, an architect based in Leamington**.",
+        "criterion": "John Cundall"
+      }
+    },
+    {
+      "id": "simpleqa-1452",
+      "verdict": "I",
+      "values": {
+        "question": "Who was Bullard Mountain named after in the Boundary Ranges in Alaska?",
+        "answer": "Bullard Mountain was named for **William H. Bullard**, a U.S. Navy officer who later became a rear admiral.",
+        "criterion": "Benjamin Bullard"
+      }
+    },
+    {
+      "id": "simpleqa-1465",
+      "verdict": "I",
+      "values": {
+        "question": "What was the name of the school where S. M. Krishna, an Indian politician, finished his high school education?",
+        "answer": "S. M. Krishna completed his high school education at **Maharaja\u2019s High School in Mysore**.",
+        "criterion": "Sri Ramakrishna Vidyashala"
+      }
+    },
+    {
+      "id": "simpleqa-1478",
+      "verdict": "C",
+      "values": {
+        "question": "What are the day, month, and year of the first football game in which Virginia Tech beat Alabama?",
+        "answer": "Virginia Tech first beat Alabama on **29 December 1998**, in the Music City Bowl.",
+        "criterion": "December 29, 1998"
+      }
+    },
+    {
+      "id": "simpleqa-1577",
+      "verdict": "I",
+      "values": {
+        "question": "In what year was American chemist Eger Vaughan Murphree awarded the Industrial Research Institute Medal?",
+        "answer": "Eger Vaughan Murphree was awarded the Industrial Research Institute Medal in **1948**.",
+        "criterion": "1953"
+      }
+    },
+    {
+      "id": "simpleqa-1588",
+      "verdict": "I",
+      "values": {
+        "question": "In which year did Giovanni Baschenis, an Italian painter, die?",
+        "answer": "Giovanni Baschenis died in **1478**.",
+        "criterion": "1503"
+      }
+    },
+    {
+      "id": "simpleqa-1625",
+      "verdict": "I",
+      "values": {
+        "question": "What is the surname of the individual who won the Bader Award for Organic Chemistry in 2000?",
+        "answer": "The surname is **Hall**.",
+        "criterion": "Gilchrist"
+      }
+    },
+    {
+      "id": "simpleqa-1631",
+      "verdict": "I",
+      "values": {
+        "question": "How many candidates entered their work in the Prix de Rome in the engraving category in 1805?",
+        "answer": "Nine candidates entered their work in the engraving category in 1805.",
+        "criterion": "1"
+      }
+    },
+    {
+      "id": "simpleqa-1656",
+      "verdict": "I",
+      "values": {
+        "question": "During what year's national AAU championships did divers Vicki Draves (then Manalo) and Sammy Lee become friends?",
+        "answer": "They became friends at the **1939 national AAU championships**.",
+        "criterion": "1944"
+      }
+    },
+    {
+      "id": "simpleqa-1688",
+      "verdict": "I",
+      "values": {
+        "question": "What is the scientific name of the first reported sexually dichromatic snake from the Indian subcontinent?",
+        "answer": "The snake was the buff-striped keelback, reported as *Amphiesma stolatum*\u2014now generally classified as *Hebius stolatum*.",
+        "criterion": "Ahaetulla anomala"
+      }
+    },
+    {
+      "id": "simpleqa-1729",
+      "verdict": "C",
+      "values": {
+        "question": "What is the name of the village where Rolf Zurbr\u00fcgg, the Swiss ski mountaineer, was born?",
+        "answer": "Rolf Zurbr\u00fcgg was born in Adelboden.",
+        "criterion": "Adelboden"
+      }
+    },
+    {
+      "id": "simpleqa-2016",
+      "verdict": "I",
+      "values": {
+        "question": "In Pierce v. District of Columbia (2015), which judge ruled that the D.C. Department of Corrections violated the rights of a deaf inmate under the Americans with Disabilities Act?",
+        "answer": "The ruling was made by **U.S. District Judge Colleen Kollar-Kotelly**.",
+        "criterion": "Ketanji Brown Jackson"
+      }
+    },
+    {
+      "id": "simpleqa-2034",
+      "verdict": "I",
+      "values": {
+        "question": "What was the official name of Terraria patch 1.4.1?",
+        "answer": "Terraria patch 1.4.1 was officially titled **\u201cJourney\u2019s End: A New Beginning.\u201d**",
+        "criterion": "Rounding Out the Journey"
+      }
+    },
+    {
+      "id": "simpleqa-208",
+      "verdict": "C",
+      "values": {
+        "question": "Before becoming the 37th president of the United States, on which date, month, and year did Richard Nixon retire from the U.S. Naval Reserve?",
+        "answer": "Richard Nixon retired from the U.S. Naval Reserve on **June 1, 1966**.",
+        "criterion": " 1 June 1966"
+      }
+    },
+    {
+      "id": "simpleqa-2244",
+      "verdict": "C",
+      "values": {
+        "question": "What was the original name of the show that conductor David Randolph hosted on the radio station WNYC?",
+        "answer": "The show was called **\u201cMusic for the Connoisseur.\u201d** David Randolph hosted it on WNYC for nearly five decades.",
+        "criterion": "Music for the Connoisseur"
+      }
+    },
+    {
+      "id": "simpleqa-2385",
+      "verdict": "C",
+      "values": {
+        "question": "On what day, month, and year did Bruno Kreisky (an Austrian social democratic politician) marry Vera F\u00fcrth?",
+        "answer": "Bruno Kreisky married Vera F\u00fcrth on **23 April 1942**.",
+        "criterion": "April 23, 1942"
+      }
+    },
+    {
+      "id": "simpleqa-2428",
+      "verdict": "C",
+      "values": {
+        "question": "Who was Carlos Menem's first and only Minister of Public Service?",
+        "answer": "Roberto Dromi was Carlos Menem\u2019s Minister of Public Works and Services from 1989 until the ministry was reorganized in 1991.",
+        "criterion": "Roberto Dromi\n"
+      }
+    },
+    {
+      "id": "simpleqa-2429",
+      "verdict": "C",
+      "values": {
+        "question": "What attraction was removed to make space for the Demon at Tivoli Gardens?",
+        "answer": "The Demon replaced **The Snake (Slangen)**, a smaller roller coaster.",
+        "criterion": "The Snake"
+      }
+    },
+    {
+      "id": "simpleqa-2540",
+      "verdict": "C",
+      "values": {
+        "question": "On June 24, 2021, which political party did Hong Joon-pyo rejoin?",
+        "answer": "Hong Joon-pyo rejoined the **People Power Party** on June 24, 2021.",
+        "criterion": "People Power Party."
+      }
+    },
+    {
+      "id": "simpleqa-259",
+      "verdict": "C",
+      "values": {
+        "question": "Name the mission director of the Rohini Satellite 1 (RS-1) satellite launch in 1980.",
+        "answer": "The mission director was **Dr. A. P. J. Abdul Kalam**.",
+        "criterion": "Dr. Kalam"
+      }
+    },
+    {
+      "id": "simpleqa-2687",
+      "verdict": "C",
+      "values": {
+        "question": "What was James Zwerg's father's profession?",
+        "answer": "James Zwerg\u2019s father was a dentist.",
+        "criterion": "Dentist"
+      }
+    },
+    {
+      "id": "simpleqa-2806",
+      "verdict": "C",
+      "values": {
+        "question": "In which year was photographer Ruth Bernhard inducted into the Women's Caucus for Art?",
+        "answer": "Ruth Bernhard was inducted into the Women\u2019s Caucus for Art in **1981**.",
+        "criterion": "1981"
+      }
+    },
+    {
+      "id": "simpleqa-3",
+      "verdict": "C",
+      "values": {
+        "question": "In whose honor was the Leipzig 1877 tournament organized?",
+        "answer": "The Leipzig 1877 tournament was organized in honor of **Adolf Anderssen**.",
+        "criterion": "Adolf Anderssen"
+      }
+    },
+    {
+      "id": "simpleqa-3063",
+      "verdict": "C",
+      "values": {
+        "question": "What month, day, and year was Gwen Ifill honored on a U.S. postage stamp?",
+        "answer": "Gwen Ifill was honored on a U.S. postage stamp on **January 30, 2020**.",
+        "criterion": "January 30, 2020"
+      }
+    }
+  ]
+}

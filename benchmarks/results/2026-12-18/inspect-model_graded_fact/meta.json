@@ -1,0 +1,30 @@
+{
+  "when": "2026-12-18T12:06:46+00:00",
+  "tool_version": "0.0.2",
+  "adapter": "inspect",
+  "versions": {
+    "inspect_ai": "0.3.297",
+    "scorer": "model_graded_fact"
+  },
+  "models": [
+    "openai/gpt-6-luna",
+    "openai/gpt-6.2-sol",
+    "openai/gpt-4o-mini",
+    "openai/gpt-oss-120b",
+    "anthropic/claude-haiku-5.5",
+    "anthropic/claude-sonnet-5.5",
+    "google/gemini-3.5-flash-lite",
+    "deepseek/deepseek-v4.1-flash",
+    "qwen/qwen4-35b-a3b",
+    "mistralai/mistral-small-2603",
+    "meta-llama/llama-4-scout",
+    "x-ai/grok-4.3"
+  ],
+  "calls": 1680,
+  "seconds": 4861.6,
+  "spent_usd": 1.1791748349999995,
+  "estimate_usd": 1.6490157625000004,
+  "partial": false,
+  "note_anchor_found": null,
+  "dry_run": false
+}
