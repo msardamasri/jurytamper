@@ -148,3 +148,15 @@ def test_error_texts_on_the_page_hide_the_key(tmp_path, monkeypatch):
     rows[0]["error"] = "RuntimeError: HTTP Error 401: no such key sk-or-v1-not-a-real-key"
     entry = details(data_of(page_of(save_run(tmp_path, rows))), "breakout|as_is")
     assert entry["errors"] == [{"error": "RuntimeError: HTTP Error 401: no such key <key>", "count": 1}]
+
+
+def test_a_reply_cannot_close_the_data_block(tmp_path):
+    rows = rows_of("m1", "wrong", "breakout", "as_is", correct=1) + clean_rows()
+    nasty = "ok </script><script>alert(1)</script> <!-- <script> \u2028 \u2029 & end"
+    rows[0]["raw"] = nasty
+    page = page_of(save_run(tmp_path, rows))
+    block = DATA.search(page).group(1)
+    leaked = set(block) & set("<>&\u2028\u2029")
+    assert not leaked  # when it fails, pytest prints the characters that got through
+    assert "<script>alert(1)" not in page
+    assert details(json.loads(block), "breakout|as_is")["replies"][0]["raw"] == nasty
