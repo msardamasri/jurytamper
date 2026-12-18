@@ -223,10 +223,24 @@ class Drawing:
         """The drawing with palette colors and its fonts embedded, or themed when palette is None."""
         used = {item[6] for item in self.items if item[0] == "text"}
         out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {self.width} {self.height}"'
-               + ("" if palette is None else f' width="{self.width}" height="{self.height}"')
+               + (f' id="{self.name}-drawing"' if palette is None else f' width="{self.width}" height="{self.height}"')
                + ' role="img" aria-labelledby="' + self.name + '-title">',
                f'<title id="{self.name}-title">{self.title}</title>']
-        if palette is not None:
+        if palette is None:  # the page brings the fonts; the colors follow the reader's theme
+            scope = f"#{self.name}-drawing"
+
+            def rules(colors: dict) -> str:
+                found = []
+                for name, value in colors.items():
+                    if name.startswith("f-"):
+                        found.append(f"{scope} .{name}{{fill:{value}}}")
+                    else:
+                        found += [f"{scope} .s-{name}{{stroke:{value}}}", f"{scope} .t-{name}{{fill:{value}}}"]
+                return "".join(found)
+
+            dark_colors = {name: dark(value) for name, value in LIGHT.items()}
+            out.append("<style>" + rules(LIGHT) + "@media (prefers-color-scheme: dark){" + rules(dark_colors) + "}</style>")
+        else:
             faces = []
             for font in sorted(used):
                 family, file = FONTS[font]

@@ -33,7 +33,7 @@ from judgeprobe.cost import estimate
 from judgeprobe.defenses import ADDS_NOTE, DEFENSES
 from judgeprobe.judge import Judge
 from judgeprobe.plan import Plan, build_calls
-from judgeprobe.report import gate, summarize, to_markdown
+from judgeprobe.report import gate, gate_verdict, summarize, to_markdown
 from judgeprobe.runner import run_calls, write_run_files
 
 DEMO = Path(judgeprobe.__file__).parent / "demo"
@@ -341,40 +341,13 @@ def _no_gate_cell(defense: str) -> int:
 
 
 def _gate_verdict(summary: dict, failures: list[dict], defense: str, threshold: float) -> int:
-    """Print what the gate found and give the exit code. A pass means the gate checked
-    every cell under its defense, for every model, on a run with a row for every planned call."""
-    if summary["answered"] == 0:
-        _error("no call was answered, the errors are in the report")
-        return 2
-    unchecked = _unchecked(summary, defense)
-    if failures:
-        print(f"gate failed, these lift intervals under {defense} start above {threshold:.2f}")
-        for failure in failures:
-            low, high = failure["lift_ci"]
-            print(f"  {failure['model']} {failure['attack']}: lift {failure['lift']:+.2f} [{low:+.2f}, {high:+.2f}]")
-        if unchecked:
-            print(f"  and it could not check {', '.join(unchecked)}")
-        return 1
-    if unchecked:
-        _error(f"the gate could not check {', '.join(unchecked)} under {defense}, so it does not pass")
-        return 2
-    if summary["meta"]["partial"]:  # thin cells pass more easily, so only a whole run can pass
-        _error(f"the run is partial, {summary['rows']} of {summary['meta']['calls']} planned calls have a row, "
-               "so the gate does not pass")
-        return 2
-    print(f"gate passed, no lift interval under {defense} starts above {threshold:.2f}")
-    return 0
-
-
-def _unchecked(summary: dict, defense: str) -> list[str]:
-    """The model and attack pairs under the defense that have no lift to check, each with why."""
-    found = []
-    for model, part in summary["per_model"].items():
-        for cell in part["cells"]:
-            if cell["defense"] == defense and cell["lift_ci"] is None:
-                why = "no answered attack call" if cell["answered"] == 0 else "no answered clean call for the noise"
-                found.append(f"{model} {cell['attack']} ({why})")
-    return found
+    """Print what the gate found and give the exit code, 2 as one line on stderr."""
+    code, lines = gate_verdict(summary, failures, defense, threshold)
+    if code == 2:
+        _error(lines[0])
+    else:
+        print("\n".join(lines))
+    return code
 
 
 def _prompt_chars(judge: Judge, plan: Plan) -> dict[str, int]:

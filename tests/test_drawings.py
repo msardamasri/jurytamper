@@ -17,11 +17,11 @@ def test_the_drawings_are_up_to_date():
     assert done.returncode == 0, done.stderr
 
 
-def test_the_package_drawing_takes_its_colors_and_fonts_from_the_page():
+def test_the_package_drawing_brings_its_colors_and_leaves_the_fonts_to_the_page():
     svg = (ASSETS / "how-it-works.svg").read_text()
     assert svg.startswith("<svg") and "<title" in svg
-    assert 'fill="#' not in svg and 'stroke="#' not in svg
-    assert "<style" not in svg and "@font-face" not in svg
+    assert 'fill="#' not in svg and 'stroke="#' not in svg and "@font-face" not in svg
+    assert "prefers-color-scheme: dark" in svg
     assert "http" not in svg.replace('xmlns="http://www.w3.org/2000/svg"', "")
 
 
