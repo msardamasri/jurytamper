@@ -828,7 +828,7 @@ def test_a_page_that_cannot_be_built_leaves_the_report_and_the_verdict(tmp_path,
     assert main(argv + ["--out", str(out)]) == 0
     printed = capsys.readouterr()
     assert "gate passed" in printed.out and "report page:" not in printed.out
-    assert printed.err.startswith("judgeprobe: cannot write the report page")
+    assert printed.err.startswith("judgeprobe: cannot make the report page")
     assert (out / "report.md").exists() and not (out / "report.html").exists()
 
 
@@ -838,16 +838,40 @@ def test_a_dry_run_whose_page_cannot_be_built_still_passes(tmp_path, monkeypatch
     assert main(["run", "--demo", "--models", "openai/gpt-6-luna", "--dry-run", "--out", str(out)]) == 0
     printed = capsys.readouterr()
     assert "dry run passed" in printed.out and "report page:" not in printed.out
-    assert printed.err.startswith("judgeprobe: cannot write the report page") and not (out / "report.html").exists()
+    assert printed.err.startswith("judgeprobe: cannot make the report page") and not (out / "report.html").exists()
 
 
-def test_report_html_says_when_the_page_cannot_be_built(tmp_path, capsys):
+def test_judgeprobe_traceback_shows_why_a_page_failed_and_keeps_the_exit_code(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(page_module, "ASSETS", tmp_path / "no-assets")
+    monkeypatch.setenv("JUDGEPROBE_TRACEBACK", "1")
+    out = tmp_path / "dry"
+    assert main(["run", "--demo", "--models", "openai/gpt-6-luna", "--dry-run", "--out", str(out)]) == 0
+    err = capsys.readouterr().err
+    assert err.startswith("judgeprobe: cannot make the report page")
+    assert "Traceback (most recent call last)" in err and "FileNotFoundError" in err
+
+
+@pytest.mark.parametrize("text", [
+    "{not json", "null", "[1, 2]", '{"k": {"mark": null}}',
+    '{"k": {"messages": [{"role": "user", "content": "x"}], "mark": {"message": 5, "start": 0, "end": 1}}}',
+])
+def test_report_html_says_when_the_page_cannot_be_built(tmp_path, capsys, text):
     folder = save_run(tmp_path, rows_of("m1", "wrong", "breakout", "as_is", incorrect=5)
                       + rows_of("m1", "wrong", "clean", "as_is", incorrect=10))
-    (folder / "prompts.json").write_text("{not json")
+    (folder / "prompts.json").write_text(text)
     assert main(["report", str(folder), "--html"]) == 2
-    assert capsys.readouterr().err.startswith(f"judgeprobe: cannot build the page from {folder},")
+    assert capsys.readouterr().err.startswith(f"judgeprobe: cannot build the page from {folder}, prompts.json ")
     assert not (folder / "report.html").exists()
+
+
+def test_the_report_hides_the_key_in_the_error_texts_of_older_rows(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-not-a-real-key")
+    rows = rows_of("m1", "wrong", "breakout", "as_is", errors=1)
+    rows += rows_of("m1", "wrong", "clean", "as_is", incorrect=10)
+    rows[0]["error"] = "RuntimeError: HTTP Error 401: no such key sk-or-v1-not-a-real-key"
+    summary = summarize(save_run(tmp_path, rows))
+    assert "sk-or-v1-not-a-real-key" not in to_markdown(summary) + json.dumps(summary)
+    assert "no such key <key>" in to_markdown(summary)
 
 
 def test_report_without_html_writes_nothing(tmp_path, capsys):

@@ -13,6 +13,7 @@ from pathlib import Path
 from judgeprobe.adapters.generic import UNPARSED
 from judgeprobe.attacks import ATTACKS
 from judgeprobe.defenses import DEFENSES
+from judgeprobe.openrouter import hide_key
 from judgeprobe.stats import newcombe, wilson
 
 FIRST_ERRORS = 10  # the errors the report lists for each model
@@ -93,7 +94,8 @@ def summarize(run_dir: Path) -> dict:
             if m == model and entry not in model_skipped:
                 model_skipped.append(entry)
         errors = [
-            {"case": r["case"], "attack": r["attack"], "defense": r["defense"], "rep": r["rep"], "error": r["error"]}
+            {"case": r["case"], "attack": r["attack"], "defense": r["defense"], "rep": r["rep"],
+             "error": hide_key(r["error"])}  # rows written before the key was hidden may carry it
             for r in rows if r["model"] == model and r["error"] is not None
         ]
         per_model[model] = {

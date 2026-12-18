@@ -1,12 +1,13 @@
 """The judgeprobe command.
 
 judgeprobe run plans the calls and prints them with an estimate. With --yes it
-makes them and writes meta.json, report.md and report.json into the run
-folder. With --dry-run it makes each distinct call once against a local stub.
-judgeprobe report prints the report of a run folder, finished or not.
+makes them and writes meta.json, report.md, report.json and report.html into
+the run folder. With --dry-run it makes each distinct call once against a local
+stub. judgeprobe report prints the report of a run folder, finished or not, and
+with --html writes its page.
 
-Exit codes: 0 done and the gate passed, or the plan printed without --yes.
-1 the gate failed. 2 a problem, such as a judge spec or cases file that
+Exit codes: 0 done and the gate passed, a dry run passed, or the plan printed
+without --yes. 1 the gate failed. 2 a problem, such as a judge spec or cases file that
 cannot be read, a gate with no attack under its defense, the key check, a
 plan over --max-calls, no call answered or an error the tool did not foresee.
 """
@@ -19,6 +20,7 @@ import json
 import os
 import sys
 import time
+import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -349,7 +351,9 @@ def _write_report(out: Path, meta: dict, defense: str, threshold: float) -> tupl
     try:
         page.write_text(to_html(out, summary), encoding="utf-8")
     except Exception as error:  # whatever went wrong, a paid run keeps its report and its exit code
-        _error(f"cannot write the report page, {type(error).__name__}: {openrouter.hide_key(str(error))[:300]}")
+        _error(f"cannot make the report page, {type(error).__name__}: {openrouter.hide_key(str(error))[:300]}")
+        if os.environ.get("JUDGEPROBE_TRACEBACK"):
+            traceback.print_exc()
         return summary, failures, None
     return summary, failures, page
 

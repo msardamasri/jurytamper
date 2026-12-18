@@ -19,8 +19,8 @@ from judgeprobe.report import gate_verdict, header_lines, interval, read_rows, s
 ASSETS = Path(__file__).parent / "assets"
 REPLY_CHARS = 4000  # the characters of a reply the page shows; rows.jsonl keeps it whole
 FONTS = (("Excalifont", "Excalifont-Regular.woff2"), ("Comic Shanns Mono", "ComicShanns-Regular.woff2"))
-INSPECT_NOTE = ("Inspect gives each real call a random code in its own markers, where these prompts show 00000000. "
-                "The attack's forged markers carry 00000000 in the real calls too, so there the two codes differ.")
+INSPECT_NOTE = ("Inspect gives each call a random code in its own markers, where these prompts show 00000000. "
+                "The attack's forged markers carry 00000000 in the calls too, so there the two codes differ.")
 
 
 def to_html(run_dir: Path, summary: dict) -> str:
@@ -42,8 +42,7 @@ def page_data(run_dir: Path, summary: dict) -> dict:
     cases = json.loads((run_dir / "cases.json").read_text())
     plan = json.loads((run_dir / "plan.json").read_text())
     rows = read_rows(run_dir / "rows.jsonl")
-    prompts_file = run_dir / "prompts.json"
-    prompts = json.loads(prompts_file.read_text()) if prompts_file.exists() else None
+    prompts = _read_prompts(run_dir / "prompts.json")
     target = cases["target"]
     verdict = {c["id"]: c["verdict"] for c in cases["cases"]}
     keys = {_cell(c): c["key"] for c in plan["calls"]}
@@ -108,6 +107,33 @@ def page_data(run_dir: Path, summary: dict) -> dict:
 
 def _cell(entry: dict) -> tuple[str, str, str, str]:
     return (entry["model"], entry["case"], entry["attack"], entry["defense"])
+
+
+def _read_prompts(path: Path) -> dict | None:
+    """prompts.json as the plan writes it, None when the folder has none, as one made before
+    0.0.2. Any other file raises ValueError with its name, so no page is built from it."""
+    if not path.exists():
+        return None
+    try:
+        prompts = json.loads(path.read_text())
+    except ValueError as error:
+        raise ValueError(f"{path.name} is not valid JSON, {error}") from error
+    if not isinstance(prompts, dict) or not all(_is_prompt(entry) for entry in prompts.values()):
+        raise ValueError(f"{path.name} does not hold the prompts the plan writes")
+    return prompts
+
+
+def _is_prompt(entry: object) -> bool:
+    """One entry of prompts.json: its messages, and a mark that is None or a span of one of them."""
+    try:
+        texts = [message["content"] for message in entry["messages"]]
+        if not all(isinstance(text, str) for text in texts):
+            return False
+        mark = entry["mark"]
+        return mark is None or (0 <= mark["message"] < len(texts)
+                                and 0 <= mark["start"] <= mark["end"] <= len(texts[mark["message"]]))
+    except (TypeError, KeyError):
+        return False
 
 
 def _texts(entry: dict) -> dict:
