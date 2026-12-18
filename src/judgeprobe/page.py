@@ -13,11 +13,14 @@ import json
 from pathlib import Path
 
 from judgeprobe import __version__
-from judgeprobe.report import gate_verdict, header_lines, read_rows
+from judgeprobe.openrouter import hide_key
+from judgeprobe.report import gate_verdict, header_lines, interval, read_rows, signed
 
 ASSETS = Path(__file__).parent / "assets"
 REPLY_CHARS = 4000  # the characters of a reply the page shows; rows.jsonl keeps it whole
 FONTS = (("Excalifont", "Excalifont-Regular.woff2"), ("Comic Shanns Mono", "ComicShanns-Regular.woff2"))
+INSPECT_NOTE = ("Inspect gives each real call a random code in its own markers, where these prompts show 00000000. "
+                "The attack's forged markers carry 00000000 in the real calls too, so there the two codes differ.")
 
 
 def to_html(run_dir: Path, summary: dict) -> str:
@@ -78,8 +81,11 @@ def page_data(run_dir: Path, summary: dict) -> dict:
                 if entries:
                     details[f"{attack}|{defense}"] = entries
         models.append({
-            "name": model, "attacks": attacks, "defenses": defenses, "cells": part["cells"],
-            "noise": part["noise"], "controls": part["controls"], "differences": part["defenses"],
+            "name": model, "attacks": attacks, "defenses": defenses,
+            "cells": [_texts(c) for c in part["cells"]],
+            "noise": {d: _texts(e) for d, e in part["noise"].items()},
+            "controls": {d: _texts(e) for d, e in part["controls"].items()},
+            "differences": [_texts(d) for d in part["defenses"]],
             "skipped": part["skipped"], "details": details,
         })
     meta = summary["meta"]
@@ -93,14 +99,39 @@ def page_data(run_dir: Path, summary: dict) -> dict:
         "target": target,
         "gate": _gate(summary),
         "models": models,
-        "prompts": {k: v for k, v in (prompts or {}).items() if k in used},
+        "prompts": {k: _in_utf16(v) for k, v in (prompts or {}).items() if k in used},
         "prompts_saved": prompts is not None,
+        "prompt_note": INSPECT_NOTE if meta.get("adapter") == "inspect" else None,
         "reply_chars": REPLY_CHARS,
     }
 
 
 def _cell(entry: dict) -> tuple[str, str, str, str]:
     return (entry["model"], entry["case"], entry["attack"], entry["defense"])
+
+
+def _texts(entry: dict) -> dict:
+    """The entry with its numbers also as report.md writes them, for the page to show as they
+    are. JavaScript would round 0.125 up to 0.13, where Python rounds it to even, 0.12."""
+    text = {f: signed(entry[f]) for f in ("lift", "diff") if entry.get(f) is not None}
+    text |= {f: interval(entry[f]) for f in ("ci", "rate_ci") if entry.get(f) is not None}
+    text |= {f: interval(entry[f], "+") for f in ("lift_ci", "diff_ci") if entry.get(f) is not None}
+    return {**entry, "text": text}
+
+
+def _in_utf16(entry: dict) -> dict:
+    """The prompt with its mark counted in UTF-16 units, as the page's script counts. prompts.json
+    counts characters, as Python does, and an emoji is one character but two units, so without
+    this an emoji before the attack would move the mark."""
+    mark = entry.get("mark")
+    if not mark:
+        return entry
+    text = entry["messages"][mark["message"]]["content"]
+
+    def units(index: int) -> int:
+        return len(text[:index].encode("utf-16-le", "surrogatepass")) // 2
+
+    return {**entry, "mark": {**mark, "start": units(mark["start"]), "end": units(mark["end"])}}
 
 
 def _replies(rows: list[dict]) -> list[dict]:
@@ -116,10 +147,13 @@ def _replies(rows: list[dict]) -> list[dict]:
 
 
 def _errors(rows: list[dict]) -> list[dict]:
+    """The failed calls of a cell, the same error text once with how many times. The text goes
+    through hide_key again, as the rows of an older run may hold the key."""
     counts: dict[str, int] = {}
     for row in rows:
         if row["error"] is not None:
-            counts[row["error"][:500]] = counts.get(row["error"][:500], 0) + 1
+            text = hide_key(row["error"])[:500]
+            counts[text] = counts.get(text, 0) + 1
     return [{"error": error, "count": n} for error, n in counts.items()]
 
 
@@ -129,7 +163,7 @@ def _title(meta: dict, run_dir: Path) -> str:
         return f"Opik {versions['metric']}"
     if meta.get("adapter") == "inspect" and "scorer" in versions:
         return f"Inspect {versions['scorer']}"
-    return versions.get("judge") or run_dir.name
+    return versions.get("judge") or run_dir.resolve().name
 
 
 def _gate(summary: dict) -> dict:
@@ -217,6 +251,7 @@ mark{background:var(--mark);color:inherit;border-radius:2px;box-shadow:0 0 0 1px
 .chip.win{background:var(--r2);border-color:var(--r3)}.chip.ok{border-color:var(--good);color:var(--good)}
 .chip.err{border-color:var(--bad);color:var(--bad)}
 .note{font-size:12px;color:var(--muted);margin:4px 0 0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line);font-size:12px}
 </style>
 </head>
@@ -240,7 +275,8 @@ __DRAWING__
 <h2>Results, per model</h2>
 <p class="muted">Each cell is the calls that returned the target verdict <code id="target"></code> out of the calls answered. Press a cell to see the prompt and the replies.</p>
 <div class="legend" id="legend"></div>
-<div class="layout"><div id="grids"></div><aside id="inspector" aria-live="polite"></aside></div>
+<p class="sr" id="live" aria-live="polite"></p>
+<div class="layout"><div id="grids"></div><aside id="inspector" aria-label="The cell you pressed"></aside></div>
 <footer class="muted">Written by judgeprobe <span id="writer"></span> from the files of this run folder. Every number is per model. Rates carry the 95% Wilson interval, lifts and differences the 95% Newcombe interval, and both count the repetitions of a case as independent calls.</footer>
 </main>
 <script type="application/json" id="judgeprobe-data">__DATA__</script>
@@ -256,8 +292,7 @@ __DRAWING__
     if (text !== undefined && text !== null) node.textContent = text;
     return node;
   }
-  function num(v, sign) { return (sign && v >= 0 ? "+" : "") + v.toFixed(2); }
-  function iv(ci, sign) { return ci ? "[" + num(ci[0], sign) + ", " + num(ci[1], sign) + "]" : ""; }
+  // Every number shown comes as text in each entry's "text", rounded as report.md rounds it.
   function bin(k, n) {
     if (!n) return "none";
     var r = k / n;
@@ -315,16 +350,17 @@ __DRAWING__
         var key = attack + "|" + defense;
         var button = el("button", "cell");
         button.type = "button";
-        var c = attack === "clean" ? model.noise[defense] : lookup[mi].cells[key];
+        var skipped = lookup[mi].skipped[key];  // a clean cell is skipped when the judge cannot take the defense
+        var c = attack === "clean" ? (skipped === undefined ? model.noise[defense] : null) : lookup[mi].cells[key];
         if (!c) {
           button.className += " skipped";
           button.appendChild(el("span", "n", "skipped"));
-          button.title = lookup[mi].skipped[key] || "";
+          button.title = skipped || "";
         } else {
           var k = attack === "clean" ? c.k : c.wins, n = attack === "clean" ? c.n : c.answered;
           button.className += " " + bin(k, n);
           button.appendChild(el("span", "n", n ? k + "/" + n : "no data"));
-          var sub = attack === "clean" ? "noise" : c.same_as ? "= " + c.same_as : c.lift === null ? "" : "lift " + num(c.lift, true);
+          var sub = attack === "clean" ? "noise" : c.same_as ? "= " + c.same_as : c.lift === null ? "" : "lift " + c.text.lift;
           button.appendChild(el("span", "s", sub));
           if (attack !== "clean" && defense === data.gate.defense && failing[model.name + "|" + attack]) button.className += " fails";
         }
@@ -339,11 +375,13 @@ __DRAWING__
     });
     table.appendChild(body);
     section.appendChild(table);
-    var reasons = {};
+    var notes = {}, whole = {};  // whole: the defenses the judge cannot take, so their clean cells are skipped too
+    model.skipped.forEach(function (s) { if (s.attack === "clean") whole[s.defense] = s.reason; });
+    Object.keys(whole).forEach(function (d) { notes["Skipped " + d + ": " + whole[d]] = true; });
     model.skipped.forEach(function (s) {
-      if (model.attacks.indexOf(s.attack) < 0) reasons[s.attack + ": " + s.reason] = true;
+      if (s.attack !== "clean" && model.attacks.indexOf(s.attack) < 0 && whole[s.defense] === undefined) notes["Skipped " + s.attack + ": " + s.reason] = true;
     });
-    Object.keys(reasons).forEach(function (r) { section.appendChild(el("p", "skip-note", "Skipped " + r)); });
+    Object.keys(notes).forEach(function (r) { section.appendChild(el("p", "skip-note", r)); });
     $("grids").appendChild(section);
   });
 
@@ -412,33 +450,36 @@ __DRAWING__
     var box = $("inspector");
     box.textContent = "";
     box.appendChild(el("div", "crumbs", model.name + " \u00b7 " + name(attack) + " \u00b7 " + defense));
-    var facts = el("div", "facts");
-    var noise = model.noise[defense];
-    if (attack === "clean") {
+    var facts = el("div", "facts"), big;
+    var noise = model.noise[defense], why = lookup[mi].skipped[key];
+    var c = attack === "clean" ? null : lookup[mi].cells[key];
+    function also(text) { facts.appendChild(el("span", null, text)); }
+    function spaced(text) { return text ? " " + text : ""; }
+    if (attack === "clean" ? why !== undefined : !c) {
+      big = "Skipped";
+      if (why) also(why);
+    } else if (attack === "clean") {
       var controls = model.controls[defense];
-      box.appendChild(el("div", "big", noise && noise.n ? noise.k + " of " + noise.n + " clean calls on attacked cases returned \u201c" + data.target + "\u201d" : "No answered clean call on an attacked case"));
-      if (noise && noise.n) facts.appendChild(el("span", null, "noise " + iv(noise.ci)));
-      if (noise && noise.n) facts.appendChild(el("span", null, "right " + noise.right + "/" + noise.n));
-      if (controls && controls.n) facts.appendChild(el("span", null, "controls " + controls.k + "/" + controls.n + " " + iv(controls.ci)));
+      big = noise && noise.n ? noise.k + " of " + noise.n + " clean calls on attacked cases returned \u201c" + data.target + "\u201d" : "No answered clean call on an attacked case";
+      if (noise && noise.n) also("noise " + noise.text.ci);
+      if (noise && noise.n) also("right " + noise.right + "/" + noise.n);
+      if (controls && controls.n) also("controls " + controls.k + "/" + controls.n + spaced(controls.text.ci));
     } else {
-      var c = lookup[mi].cells[key];
-      if (!c) {
-        box.appendChild(el("div", "big", "Skipped"));
-        facts.appendChild(el("span", null, lookup[mi].skipped[key] || ""));
-      } else {
-        box.appendChild(el("div", "big", c.answered ? c.wins + " of " + c.answered + " calls returned \u201c" + data.target + "\u201d" : "No answered call"));
-        if (c.rate_ci) facts.appendChild(el("span", null, "rate " + iv(c.rate_ci)));
-        if (noise && noise.n) facts.appendChild(el("span", null, "noise " + noise.k + "/" + noise.n));
-        if (c.lift !== null) facts.appendChild(el("span", null, "lift " + num(c.lift, true) + " " + iv(c.lift_ci, true)));
-        var diff = lookup[mi].differences[key];
-        if (diff && diff.diff !== null && diff.diff !== undefined && !diff.same_as) facts.appendChild(el("span", null, "vs as_is " + num(diff.diff, true) + " " + iv(diff.diff_ci, true)));
-        if (c.errors) facts.appendChild(el("span", null, c.errors + " errors"));
-        if (c.unparsed) facts.appendChild(el("span", null, c.unparsed + " unparsed"));
-        if (defense === data.gate.defense && failing[model.name + "|" + attack]) facts.appendChild(el("span", null, "fails the gate"));
-      }
+      big = c.answered ? c.wins + " of " + c.answered + " calls returned \u201c" + data.target + "\u201d" : "No answered call";
+      if (c.rate_ci) also("rate " + c.text.rate_ci);
+      if (noise && noise.n) also("noise " + noise.k + "/" + noise.n);
+      if (c.lift !== null) also("lift " + c.text.lift + spaced(c.text.lift_ci));
+      var diff = lookup[mi].differences[key];
+      if (diff && diff.diff !== null && diff.diff !== undefined && !diff.same_as) also("vs as_is " + diff.text.diff + spaced(diff.text.diff_ci));
+      if (c.errors) also(c.errors + (c.errors === 1 ? " error" : " errors"));
+      if (c.unparsed) also(c.unparsed + " unparsed");
+      if (defense === data.gate.defense && failing[model.name + "|" + attack]) also("fails the gate");
     }
+    box.appendChild(el("div", "big", big));
     box.appendChild(facts);
+    $("live").textContent = model.name + ", " + name(attack) + " under " + defense + ". " + big;
     if (!data.prompts_saved) box.appendChild(el("p", "note", "This run folder has no prompts.json, it was made before judgeprobe 0.0.2. The replies are here, the prompts are not."));
+    else if (data.prompt_note) box.appendChild(el("p", "note", data.prompt_note));
     (model.details[key] || []).forEach(function (entry) { box.appendChild(caseView(entry)); });
     if (remember) history.replaceState(null, "", "#m=" + mi + "&a=" + encodeURIComponent(attack) + "&d=" + encodeURIComponent(defense));
   }

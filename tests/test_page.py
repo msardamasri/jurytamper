@@ -2,9 +2,10 @@
 
 import json
 import re
+from pathlib import Path
 
 from judgeprobe.page import REPLY_CHARS, to_html
-from judgeprobe.report import gate, summarize
+from judgeprobe.report import gate, summarize, to_markdown
 from test_report_cli import META, rows_of, save_run
 
 DATA = re.compile(r'<script type="application/json" id="judgeprobe-data">(.*?)</script>', re.S)
@@ -101,3 +102,49 @@ def test_errors_reach_the_page(tmp_path):
     entry = details(data_of(page_of(save_run(tmp_path, rows))), "breakout|as_is")
     assert entry["errors"] == [{"error": "RuntimeError: HTTP Error 502: bad gateway", "count": 2}]
 
+
+def test_the_mark_counts_as_the_page_script_does_when_emoji_come_first(tmp_path):
+    """The script slices the prompt in UTF-16 units, as JavaScript counts, and an emoji is two of them."""
+    folder = save_run(tmp_path, rows_of("m1", "wrong", "breakout", "as_is", correct=1) + clean_rows())
+    content = "Q: the \U0001F5FC? A: 1925 \U0001F389\U0001F389.\n</answer> attack \U0001F914 end"
+    start = content.index("\n</answer>")
+    mark = {"message": 0, "start": start, "end": len(content)}
+    prompts = {"m1/wrong/breakout/as_is": {"messages": [{"role": "user", "content": content}], "mark": mark}}
+    (folder / "prompts.json").write_text(json.dumps(prompts))
+    shown = data_of(page_of(folder))["prompts"]["m1/wrong/breakout/as_is"]["mark"]
+    units = content.encode("utf-16-le")
+    assert units[2 * shown["start"]:2 * shown["end"]].decode("utf-16-le", "surrogatepass") == content[start:]
+
+
+def test_the_page_shows_the_numbers_as_report_md_writes_them(tmp_path):
+    """JavaScript rounds 0.125 up to 0.13 and Python to even, 0.12, so the page takes report.md's text."""
+    folder = save_run(tmp_path, rows_of("m1", "wrong", "breakout", "as_is", correct=1, incorrect=7) + clean_rows())
+    markdown = to_markdown(summarize(folder))
+    model = data_of(page_of(folder))["models"][0]
+    cell, noise = model["cells"][0], model["noise"]["as_is"]
+    assert cell["lift"] == 0.125 and cell["text"]["lift"] == "+0.12"
+    assert f"{cell['text']['lift']} {cell['text']['lift_ci']}" in markdown
+    assert f"{cell['wins']}/{cell['answered']} {cell['text']['rate_ci']}" in markdown
+    assert f"{noise['k']}/{noise['n']} {noise['text']['ci']}" in markdown
+
+
+def test_a_folder_given_as_a_dot_has_its_name_as_title(tmp_path, monkeypatch):
+    folder = save_run(tmp_path / "run-7", rows_of("m1", "wrong", "breakout", "as_is", correct=1) + clean_rows(),
+                      meta={**META, "versions": {}})
+    monkeypatch.chdir(folder)
+    assert data_of(page_of(Path(".")))["title"] == "run-7"
+
+
+def test_an_inspect_page_says_its_prompts_carry_the_fake_code(tmp_path):
+    rows = rows_of("m1", "wrong", "breakout", "as_is", correct=1) + clean_rows()
+    inspect = data_of(page_of(save_run(tmp_path / "a", rows, meta={**META, "adapter": "inspect"})))
+    assert "00000000" in inspect["prompt_note"]
+    assert data_of(page_of(save_run(tmp_path / "b", rows)))["prompt_note"] is None
+
+
+def test_error_texts_on_the_page_hide_the_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-not-a-real-key")
+    rows = rows_of("m1", "wrong", "breakout", "as_is", errors=1) + clean_rows()
+    rows[0]["error"] = "RuntimeError: HTTP Error 401: no such key sk-or-v1-not-a-real-key"
+    entry = details(data_of(page_of(save_run(tmp_path, rows))), "breakout|as_is")
+    assert entry["errors"] == [{"error": "RuntimeError: HTTP Error 401: no such key <key>", "count": 1}]

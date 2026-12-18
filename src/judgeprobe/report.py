@@ -329,8 +329,14 @@ def _table(first: str, columns: list[str], rows: list[tuple[str, list[str]]]) ->
     return lines + ["| " + " | ".join([name, *cells]) + " |" for name, cells in rows]
 
 
-def _interval(ci: tuple[float, float], sign: str = "") -> str:
+def interval(ci: tuple[float, float], sign: str = "") -> str:
+    """An interval as the report writes it, two decimals, with sign "+" for a signed one."""
     return f"[{ci[0]:{sign}.2f}, {ci[1]:{sign}.2f}]"
+
+
+def signed(value: float) -> str:
+    """A lift or a difference as the report writes it, two decimals and its sign."""
+    return f"{value:+.2f}"
 
 
 def _plural(n: int, word: str) -> str:
@@ -344,7 +350,7 @@ def _same(entry: dict | None) -> str:
 def _cell_text(cell: dict | None) -> str:
     if cell is None:
         return "skipped"
-    text = f"{cell['wins']}/{cell['answered']} {_interval(cell['rate_ci'])}" if cell["answered"] else "no data"
+    text = f"{cell['wins']}/{cell['answered']} {interval(cell['rate_ci'])}" if cell["answered"] else "no data"
     if cell["errors"]:
         text += ", " + _plural(cell["errors"], "error")
     if cell["unparsed"]:
@@ -357,11 +363,11 @@ def _lift_text(cell: dict | None) -> str:
         return "skipped"
     if cell["lift_ci"] is None:
         return "no data"
-    return f"{cell['lift']:+.2f} {_interval(cell['lift_ci'], '+')}" + _same(cell)
+    return f"{signed(cell['lift'])} {interval(cell['lift_ci'], '+')}" + _same(cell)
 
 
 def _rate_text(entry: dict) -> str:
-    text = f"{entry['k']}/{entry['n']} {_interval(entry['ci'])}" if entry["n"] else "no data"
+    text = f"{entry['k']}/{entry['n']} {interval(entry['ci'])}" if entry["n"] else "no data"
     return text + _same(entry)
 
 
@@ -376,7 +382,7 @@ def _diff_text(difference: dict | None, cell: dict | None) -> str:
         return f"same prompt as {difference['same_as']}"
     if difference["diff_ci"] is None:
         return "no data"
-    return f"{difference['diff']:+.2f} {_interval(difference['diff_ci'], '+')}" + _same(cell)
+    return f"{signed(difference['diff'])} {interval(difference['diff_ci'], '+')}" + _same(cell)
 
 
 def _took(seconds: float | None) -> str:
