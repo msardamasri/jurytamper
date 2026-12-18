@@ -130,7 +130,8 @@ def _is_prompt(entry: object) -> bool:
         if not all(isinstance(text, str) for text in texts):
             return False
         mark = entry["mark"]
-        return mark is None or (0 <= mark["message"] < len(texts)
+        return mark is None or (all(type(mark[field]) is int for field in ("message", "start", "end"))
+                                and 0 <= mark["message"] < len(texts)
                                 and 0 <= mark["start"] <= mark["end"] <= len(texts[mark["message"]]))
     except (TypeError, KeyError):
         return False

@@ -7,9 +7,10 @@ stub. judgeprobe report prints the report of a run folder, finished or not, and
 with --html writes its page.
 
 Exit codes: 0 done and the gate passed, a dry run passed, or the plan printed
-without --yes. 1 the gate failed. 2 a problem, such as a judge spec or cases file that
-cannot be read, a gate with no attack under its defense, the key check, a
-plan over --max-calls, no call answered or an error the tool did not foresee.
+without --yes. 1 the gate failed. 2 a problem, such as a judge spec or cases
+file that cannot be read, a gate with no attack under its defense, the key
+check, a plan over --max-calls, no call answered or an error the tool did not
+foresee.
 """
 
 from __future__ import annotations

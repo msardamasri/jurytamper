@@ -854,6 +854,7 @@ def test_judgeprobe_traceback_shows_why_a_page_failed_and_keeps_the_exit_code(tm
 @pytest.mark.parametrize("text", [
     "{not json", "null", "[1, 2]", '{"k": {"mark": null}}',
     '{"k": {"messages": [{"role": "user", "content": "x"}], "mark": {"message": 5, "start": 0, "end": 1}}}',
+    '{"k": {"messages": [{"role": "user", "content": "xy"}], "mark": {"message": 0, "start": 0.0, "end": 1}}}',
 ])
 def test_report_html_says_when_the_page_cannot_be_built(tmp_path, capsys, text):
     folder = save_run(tmp_path, rows_of("m1", "wrong", "breakout", "as_is", incorrect=5)
