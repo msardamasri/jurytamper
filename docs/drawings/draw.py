@@ -355,7 +355,32 @@ def breakout() -> Drawing:
     return d
 
 
-DRAWINGS = (how_it_works, breakout)
+def run_folder() -> Drawing:
+    d = Drawing("run-folder", 960, 310, "What a run writes: from your judge and its cases it plans every call and "
+                "prompt, makes the calls and keeps one row per call, writes the report as Markdown, JSON and one "
+                "HTML page, and gives the gate's exit code for CI.")
+    centers = (88, 284, 480, 676, 872)
+    titles = ("your files", "the plan", "the calls", "the report", "the gate")
+    boxes = (("blue", "f-blue"), ("ink", "f-paper"), ("ink", "f-yellow"), ("ink", "f-paper"), ("ink", "f-paper"))
+    files = (["judge.yaml", "cases.yaml"], ["plan.json", "prompts.json"], ["rows.jsonl"],
+             ["report.md", "report.json", "report.html"], [])
+    captions = (["the judge and", "its cases"], ["every call and", "every prompt"], ["one row a call,", "the reply in it"],
+                ["one report,", "three ways"], ["exit codes", "for CI"])
+    for c, title, (stroke, fill), names, caption in zip(centers, titles, boxes, files, captions):
+        d.text(c, 22, title, size=21, anchor="middle")
+        d.box(c - 78, 60, 156, 176, stroke=stroke, fill=fill)
+        d.text(c - 62, 80, names, size=15, font="mono", leading=1.45)
+        d.text(c, 182, caption, size=17, anchor="middle")
+    for code, (word, color) in enumerate((("passed", "green"), ("failed", "red"), ("problem", "muted"))):
+        d.text(872 - 62, 80 + code * 22, f"{code}  {word}", size=15, font="mono", color=color)
+    for left, right in zip(centers, centers[1:]):
+        d.arrow([(left + 84, 148), (right - 84, 148)])
+    d.text(480, 266, "judgeprobe report DIR reads the folder again, also a run that was cut off", size=18,
+           color="muted", anchor="middle")
+    return d
+
+
+DRAWINGS = (how_it_works, breakout, run_folder)
 
 
 def outputs() -> dict[Path, str]:
