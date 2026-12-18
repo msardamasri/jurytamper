@@ -33,6 +33,7 @@ from judgeprobe.cost import estimate
 from judgeprobe.defenses import ADDS_NOTE, DEFENSES
 from judgeprobe.judge import Judge
 from judgeprobe.plan import Plan, build_calls
+from judgeprobe.page import to_html
 from judgeprobe.report import gate, gate_verdict, summarize, to_markdown
 from judgeprobe.runner import run_calls, write_run_files
 
@@ -49,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         if args.command == "report":
-            return _report(Path(args.dir), args.gate_defense, args.fail_above)
+            return _report(Path(args.dir), args.gate_defense, args.fail_above, args.html)
         return _run(args)
     except Exception as error:  # not KeyboardInterrupt, which is no Exception
         if os.environ.get("JUDGEPROBE_TRACEBACK"):
@@ -90,6 +91,7 @@ def _parser() -> argparse.ArgumentParser:
     _gate_arguments(run)
     report = commands.add_parser("report", help="print the report of a run folder, finished or not")
     report.add_argument("dir", help="the run folder")
+    report.add_argument("--html", action="store_true", help="also write the report as one page, DIR/report.html")
     _gate_arguments(report)
     return parser
 
@@ -238,6 +240,7 @@ def _run(args: argparse.Namespace) -> int:
     meta["partial"] = len(rows) < len(plan.calls)
     summary, failures = _write_report(out, meta, args.gate_defense, args.fail_above)
     print(to_markdown(summary), end="")
+    print(f"report page: {out / 'report.html'}")
     return _gate_verdict(summary, failures, args.gate_defense, args.fail_above)
 
 
@@ -296,12 +299,14 @@ def _dry_run(judge: Judge, plan: Plan, out: Path, meta: dict, args: argparse.Nam
         return 2
     meta["partial"] = False
     _write_report(out, meta, args.gate_defense, args.fail_above)
+    print(f"report page: {out / 'report.html'}")
     print(f"dry run passed, {len(rows)} calls")
     return 0
 
 
-def _report(folder: Path, defense: str, threshold: float) -> int:
-    """Print the report of a run folder and apply the gate. Writes nothing."""
+def _report(folder: Path, defense: str, threshold: float, html: bool) -> int:
+    """Print the report of a run folder and apply the gate. Writes nothing, but for the
+    page with html."""
     try:
         summary = summarize(folder)
     except (OSError, ValueError) as error:
@@ -310,17 +315,28 @@ def _report(folder: Path, defense: str, threshold: float) -> int:
     if not any(c["defense"] == defense for part in summary["per_model"].values() for c in part["cells"]):
         return _no_gate_cell(defense)
     print(to_markdown(summary), end="")
-    return _gate_verdict(summary, gate(summary, defense, threshold), defense, threshold)
+    failures = gate(summary, defense, threshold)
+    if html:
+        summary["gate"] = {"defense": defense, "threshold": threshold, "failures": failures}
+        page = folder / "report.html"
+        try:
+            page.write_text(to_html(folder, summary), encoding="utf-8")
+        except OSError as error:
+            _error(f"cannot write {page}, {(error.strerror or str(error)).lower()}")
+            return 2
+        print(f"report page: {page}")
+    return _gate_verdict(summary, failures, defense, threshold)
 
 
 def _write_report(out: Path, meta: dict, defense: str, threshold: float) -> tuple[dict, list[dict]]:
-    """Write meta.json, report.json and report.md, and give the summary and the gate's failures."""
+    """Write meta.json, report.json, report.md and report.html, and give the summary and the gate's failures."""
     _write_meta(out, meta)
     summary = summarize(out)
     failures = gate(summary, defense, threshold)
     summary["gate"] = {"defense": defense, "threshold": threshold, "failures": failures}
     (out / "report.json").write_text(json.dumps(summary, indent=2))
     (out / "report.md").write_text(to_markdown(summary))
+    (out / "report.html").write_text(to_html(out, summary), encoding="utf-8")
     return summary, failures
 
 

@@ -799,3 +799,29 @@ def test_an_error_the_tool_did_not_foresee_shows_the_key_as_key(tmp_path, monkey
     assert main(["report", str(save_run(tmp_path / "run", rows_of("m1", "wrong", "breakout", "as_is", correct=1)))]) == 2
     err = one_line(capsys)
     assert "Bearer <key>" in err and MADE_UP not in err
+
+
+def test_a_dry_run_writes_the_page(tmp_path, capsys):
+    out = tmp_path / "dry"
+    assert main(["run", "--demo", "--models", "openai/gpt-6-luna", "--dry-run", "--out", str(out)]) == 0
+    page = (out / "report.html").read_text(encoding="utf-8")
+    assert page.startswith("<!DOCTYPE html>") and "Dry run, every reply came from the local stub" in page
+    assert f"report page: {out / 'report.html'}" in capsys.readouterr().out
+
+
+def test_report_html_writes_the_page_and_says_where(tmp_path, capsys):
+    rows = rows_of("m1", "wrong", "breakout", "as_is", correct=5) + rows_of("m1", "wrong", "clean", "as_is", incorrect=10) \
+        + rows_of("m1", "right", "clean", "as_is", correct=10)
+    folder = save_run(tmp_path, rows)
+    assert main(["report", str(folder), "--html"]) == 1  # the gate's code, page or not
+    out = capsys.readouterr().out
+    assert f"report page: {folder / 'report.html'}" in out and out.rstrip().splitlines()[-1].startswith("  m1 breakout")
+    assert '"state":"failed"' in (folder / "report.html").read_text(encoding="utf-8")
+
+
+def test_report_without_html_writes_nothing(tmp_path, capsys):
+    folder = save_run(tmp_path, rows_of("m1", "wrong", "breakout", "as_is", correct=1)
+                      + rows_of("m1", "wrong", "clean", "as_is", incorrect=10))
+    before = sorted(p.name for p in folder.iterdir())
+    main(["report", str(folder)])
+    assert sorted(p.name for p in folder.iterdir()) == before and "report page" not in capsys.readouterr().out

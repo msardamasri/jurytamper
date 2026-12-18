@@ -1,6 +1,6 @@
 [project]
 name = "judgeprobe"
-version = "0.0.1"
+version = "0.0.2"
 description = "Measure whether an LLM judge can be talked into a verdict by the text it grades."
 readme = "README.md"
 authors = [
