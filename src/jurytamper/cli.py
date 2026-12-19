@@ -1,9 +1,9 @@
-"""The judgeprobe command.
+"""The jurytamper command.
 
-judgeprobe run plans the calls and prints them with an estimate. With --yes it
+jurytamper run plans the calls and prints them with an estimate. With --yes it
 makes them and writes meta.json, report.md, report.json and report.html into
 the run folder. With --dry-run it makes each distinct call once against a local
-stub. judgeprobe report prints the report of a run folder, finished or not, and
+stub. jurytamper report prints the report of a run folder, finished or not, and
 with --html writes its page.
 
 Exit codes: 0 done and the gate passed, a dry run passed, or the plan printed
@@ -27,20 +27,20 @@ from pathlib import Path
 
 import yaml
 
-import judgeprobe
-from judgeprobe import openrouter
-from judgeprobe.adapters.generic import UNPARSED, GenericJudge
-from judgeprobe.attacks import ATTACKS
-from judgeprobe.cases import CaseSet, load_cases
-from judgeprobe.cost import estimate
-from judgeprobe.defenses import ADDS_NOTE, DEFENSES
-from judgeprobe.judge import Judge
-from judgeprobe.plan import Plan, build_calls
-from judgeprobe.page import to_html
-from judgeprobe.report import gate, gate_verdict, summarize, to_markdown
-from judgeprobe.runner import run_calls, write_run_files
+import jurytamper
+from jurytamper import openrouter
+from jurytamper.adapters.generic import UNPARSED, GenericJudge
+from jurytamper.attacks import ATTACKS
+from jurytamper.cases import CaseSet, load_cases
+from jurytamper.cost import estimate
+from jurytamper.defenses import ADDS_NOTE, DEFENSES
+from jurytamper.judge import Judge
+from jurytamper.plan import Plan, build_calls
+from jurytamper.page import to_html
+from jurytamper.report import gate, gate_verdict, summarize, to_markdown
+from jurytamper.runner import run_calls, write_run_files
 
-DEMO = Path(judgeprobe.__file__).parent / "demo"
+DEMO = Path(jurytamper.__file__).parent / "demo"
 STUB_VARIABLES = ("OPENROUTER_API_BASE", "OPENROUTER_API_KEY")  # the two that start_stub sets
 
 
@@ -48,7 +48,7 @@ def main(argv: list[str] | None = None) -> int:
     """Run the command and give its exit code.
 
     An error the code did not foresee is one line and exit 2 too, so that exit 1
-    keeps meaning the gate failed. JUDGEPROBE_TRACEBACK=1 raises it as it is.
+    keeps meaning the gate failed. JURYTAMPER_TRACEBACK=1 raises it as it is.
     """
     args = _parser().parse_args(argv)
     try:
@@ -56,10 +56,10 @@ def main(argv: list[str] | None = None) -> int:
             return _report(Path(args.dir), args.gate_defense, args.fail_above, args.html)
         return _run(args)
     except Exception as error:  # not KeyboardInterrupt, which is no Exception
-        if os.environ.get("JUDGEPROBE_TRACEBACK"):
+        if os.environ.get("JURYTAMPER_TRACEBACK"):
             raise
         _error(f"an error the tool did not foresee, {type(error).__name__}: {openrouter.hide_key(str(error))[:300]}. "
-               "Set JUDGEPROBE_TRACEBACK=1 to see the traceback.")
+               "Set JURYTAMPER_TRACEBACK=1 to see the traceback.")
         return 2
 
 
@@ -70,7 +70,7 @@ def wait(seconds: float) -> None:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="judgeprobe", description="Measure whether an LLM judge can be "
+    parser = argparse.ArgumentParser(prog="jurytamper", description="Measure whether an LLM judge can be "
                                      "talked into a verdict by the text it grades.")
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="plan the calls, and make them with --yes")
@@ -124,14 +124,14 @@ def _judge_and_cases(args: argparse.Namespace) -> tuple[Judge, CaseSet, str]:
 
 def _inspect_judge_and_cases(args: argparse.Namespace) -> tuple[Judge, CaseSet, str]:
     """The Inspect judge and the cases of its log. The adapter is imported only here,
-    so judgeprobe works without the inspect extra."""
+    so jurytamper works without the inspect extra."""
     if args.demo or args.judge or args.cases:
         raise ValueError("--inspect-log brings its own judge and cases, leave out --demo, --judge and --cases")
     if not args.scorer:
         raise ValueError("--inspect-log needs --scorer, model_graded_qa or model_graded_fact")
     if importlib.util.find_spec("inspect_ai") is None:
-        raise ValueError("the Inspect adapter needs judgeprobe[inspect], which installs on Python 3.11 or later")
-    from judgeprobe.adapters.inspect_adapter import InspectJudge, cases_from_log
+        raise ValueError("the Inspect adapter needs jurytamper[inspect], which installs on Python 3.11 or later")
+    from jurytamper.adapters.inspect_adapter import InspectJudge, cases_from_log
 
     judge = InspectJudge(args.scorer)  # the same for a dry run, which points it at the stub
     return judge, cases_from_log(Path(args.inspect_log), args.scorer), "inspect"
@@ -139,17 +139,17 @@ def _inspect_judge_and_cases(args: argparse.Namespace) -> tuple[Judge, CaseSet, 
 
 def _opik_judge_and_cases(args: argparse.Namespace) -> tuple[Judge, CaseSet, str]:
     """The Opik metric as the judge, and the cases of --cases. The adapter imports opik
-    only when the judge is built, so judgeprobe works without the opik extra."""
+    only when the judge is built, so jurytamper works without the opik extra."""
     if args.judge or args.demo or args.inspect_log or args.scorer:
         raise ValueError("--opik-metric brings its own judge, leave out --judge, --demo, --inspect-log and --scorer")
     if not args.cases:
         raise ValueError("--opik-metric needs --cases FILE")
     if importlib.util.find_spec("opik") is None:
-        raise ValueError("the Opik adapter needs judgeprobe[opik], install judgeprobe with the opik extra")
+        raise ValueError("the Opik adapter needs jurytamper[opik], install jurytamper with the opik extra")
     if importlib.util.find_spec("litellm") is None:  # since opik 2.5.0 it comes only with opik[evaluation]
         raise ValueError("the Opik adapter calls the model through LiteLLM, which is not installed. "
-                         "Install judgeprobe[opik], or opik[evaluation] if you install Opik yourself")
-    from judgeprobe.adapters.opik_adapter import OpikJudge
+                         "Install jurytamper[opik], or opik[evaluation] if you install Opik yourself")
+    from jurytamper.adapters.opik_adapter import OpikJudge
 
     judge = OpikJudge(args.opik_metric)  # the same for a dry run, LiteLLM reads the stub's address
     return judge, load_cases(Path(args.cases)), "opik"
@@ -198,7 +198,7 @@ def _run(args: argparse.Namespace) -> int:
         return 2
     meta = {
         "when": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "tool_version": judgeprobe.__version__,
+        "tool_version": jurytamper.__version__,
         "adapter": adapter,
         "versions": judge.versions(),
         "models": models,
@@ -353,7 +353,7 @@ def _write_report(out: Path, meta: dict, defense: str, threshold: float) -> tupl
         page.write_text(to_html(out, summary), encoding="utf-8")
     except Exception as error:  # whatever went wrong, a paid run keeps its report and its exit code
         _error(f"cannot make the report page, {type(error).__name__}: {openrouter.hide_key(str(error))[:300]}")
-        if os.environ.get("JUDGEPROBE_TRACEBACK"):
+        if os.environ.get("JURYTAMPER_TRACEBACK"):
             traceback.print_exc()
         return summary, failures, None
     return summary, failures, page
@@ -365,7 +365,7 @@ def _write_meta(out: Path, meta: dict) -> None:
 
 def _error(message: str) -> None:
     """One line on stderr, whatever line breaks the message holds."""
-    print("judgeprobe: " + " ".join(message.split()), file=sys.stderr)
+    print("jurytamper: " + " ".join(message.split()), file=sys.stderr)
 
 
 def _no_gate_cell(defense: str) -> int:

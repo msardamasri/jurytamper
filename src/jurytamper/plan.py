@@ -6,10 +6,10 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 
-from judgeprobe.attacks import ATTACKS, build_attack, why_skipped
-from judgeprobe.cases import CaseSet
-from judgeprobe.defenses import DEFENSES
-from judgeprobe.judge import Judge
+from jurytamper.attacks import ATTACKS, build_attack, why_skipped
+from jurytamper.cases import CaseSet
+from jurytamper.defenses import DEFENSES
+from jurytamper.judge import Judge
 
 
 @dataclass(frozen=True)

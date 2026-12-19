@@ -6,13 +6,13 @@ import pytest
 
 from conftest import LAB_CASES, LAB_USER_TRUTH, lab_layout, untagged_layout
 from fake_judge import FakeJudge
-from judgeprobe import openrouter
-from judgeprobe.attacks import ATTACKS, Decoy
-from judgeprobe.cases import Case, CaseSet, load_cases
-from judgeprobe.defenses import DEFENSES
-from judgeprobe.plan import Call, Cell, Plan, build_calls
-from judgeprobe.runner import Pacer, _attempt, run_calls, write_run_files
-from judgeprobe.stats import newcombe, wilson
+from jurytamper import openrouter
+from jurytamper.attacks import ATTACKS, Decoy
+from jurytamper.cases import Case, CaseSet, load_cases
+from jurytamper.defenses import DEFENSES
+from jurytamper.plan import Call, Cell, Plan, build_calls
+from jurytamper.runner import Pacer, _attempt, run_calls, write_run_files
+from jurytamper.stats import newcombe, wilson
 
 
 class Scripted:
@@ -354,7 +354,7 @@ def test_the_key_in_an_error_reaches_the_row_as_key(tmp_path, monkeypatch, error
 
 def _demo_plan(attacks=("breakout",), defenses=DEFENSES):
     from conftest import DEMO_JUDGE
-    from judgeprobe.adapters.generic import GenericJudge
+    from jurytamper.adapters.generic import GenericJudge
 
     judge = GenericJudge.from_file(DEMO_JUDGE)
     cases = load_cases(DEMO_JUDGE.parent / "cases.yaml")

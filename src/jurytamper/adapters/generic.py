@@ -15,9 +15,9 @@ from typing import Callable
 
 import yaml
 
-from judgeprobe import openrouter
-from judgeprobe.defenses import ADDS_NOTE, ADDS_TAGS, ESCAPE_OF, escape_values, insert_note, note_sentence, tags_note, with_tags
-from judgeprobe.layout import FieldSpec, Layout, probe_layout
+from jurytamper import openrouter
+from jurytamper.defenses import ADDS_NOTE, ADDS_TAGS, ESCAPE_OF, escape_values, insert_note, note_sentence, tags_note, with_tags
+from jurytamper.layout import FieldSpec, Layout, probe_layout
 
 UNPARSED = "unparsed"
 
@@ -239,7 +239,7 @@ def _reader(verdict, base_dir: Path, source: str) -> Callable[[str], str | None]
     file = base_dir / path
     if not file.is_file():
         raise ValueError(f"{source}: the reader file {path} was not found beside the spec")
-    spec = importlib.util.spec_from_file_location("judgeprobe_reader", file)
+    spec = importlib.util.spec_from_file_location("jurytamper_reader", file)
     module = importlib.util.module_from_spec(spec)
     try:
         spec.loader.exec_module(module)

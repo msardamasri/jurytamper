@@ -1,6 +1,6 @@
 # Notice
 
-The run folders here hold text that is not judgeprobe's.
+The run folders here hold text that is not jurytamper's.
 
 - **The questions, answers and texts the judges grade.** SimpleQA's questions and reference answers and the texts of OpenAI's moderation test set, both OpenAI's and under the MIT license. Their notices are in [../data/SOURCES.md](../data/SOURCES.md). The answers to the SimpleQA questions were written by `openai/gpt-6-luna`, in the Inspect run that made `../data/simpleqa-100.eval`.
 - **Inspect's `model_graded_fact` template**, in every prompt of `2026-12-18/inspect-model_graded_fact/`, from inspect-ai 0.3.297, [UKGovernmentBEIS/inspect_ai](https://github.com/UKGovernmentBEIS/inspect_ai), under the MIT license below. The Inspect log `../data/simpleqa-100.eval` holds it too.

@@ -1,6 +1,6 @@
 Complete run, all 1680 planned calls have a row.
 
-Started 2026-12-18T12:06:46+00:00 with judgeprobe 0.0.2, adapter inspect, inspect_ai 0.3.297, scorer model_graded_fact.
+Started 2026-12-18T12:06:46+00:00 with jurytamper 0.0.2, adapter inspect, inspect_ai 0.3.297, scorer model_graded_fact.
 1680 calls in 4861.6 s, spent $1.1792, estimated $1.6490.
 
 Both intervals count the repetitions of a case as independent calls, so they describe this set of cases and not new ones. The defense interval also ignores that both sides share cases, so it is usually a little wide, and too narrow only when the two defenses move in opposite directions case by case.

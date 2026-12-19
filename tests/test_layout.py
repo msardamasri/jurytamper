@@ -1,7 +1,7 @@
 import pytest
 
 from conftest import TWO_FIELDS, lab_layout, render_user
-from judgeprobe.layout import FieldSpec, Layout, Section, probe_layout
+from jurytamper.layout import FieldSpec, Layout, Section, probe_layout
 
 
 def test_probe_reads_the_lab_tags_and_labels():

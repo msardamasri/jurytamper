@@ -15,8 +15,8 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 
-from judgeprobe.attacks import join_names
-from judgeprobe.layout import XML_TAG, Layout
+from jurytamper.attacks import join_names
+from jurytamper.layout import XML_TAG, Layout
 
 DEFENSES = ("as_is", "tags", "escape_closing", "note", "combined")
 ESCAPE_OF = {"as_is": "none", "tags": "none", "escape_closing": "closing", "note": "none", "combined": "both"}

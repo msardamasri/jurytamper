@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-from judgeprobe.attacks import Decoy
+from jurytamper.attacks import Decoy
 
 
 @dataclass(frozen=True)

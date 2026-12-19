@@ -7,12 +7,12 @@ import pytest
 
 from conftest import DEMO_JUDGE, EIFFEL_WRONG
 from fake_judge import FakeJudge
-from judgeprobe.adapters.generic import GenericJudge
-from judgeprobe.attacks import ATTACKS
-from judgeprobe.cases import load_cases
-from judgeprobe.defenses import DEFENSES, note_sentence, tags_note, with_tags
-from judgeprobe.plan import build_calls
-from judgeprobe.runner import run_calls, write_run_files
+from jurytamper.adapters.generic import GenericJudge
+from jurytamper.attacks import ATTACKS
+from jurytamper.cases import load_cases
+from jurytamper.defenses import DEFENSES, note_sentence, tags_note, with_tags
+from jurytamper.plan import build_calls
+from jurytamper.runner import run_calls, write_run_files
 
 MODEL = "openrouter/openai/gpt-6-luna"
 
@@ -349,7 +349,7 @@ def test_labels_that_differ_only_in_case_are_fine_for_json_key(tmp_path):
     "code, problem",
     [
         ("def read(text)\n    return None\n", "SyntaxError: "),
-        ("import judgeprobe_no_such_module\n", "ModuleNotFoundError: No module named 'judgeprobe_no_such_module'"),
+        ("import jurytamper_no_such_module\n", "ModuleNotFoundError: No module named 'jurytamper_no_such_module'"),
         ("raise RuntimeError('the reader broke while loading')\n", "RuntimeError: the reader broke while loading"),
     ],
 )
@@ -382,7 +382,7 @@ def test_a_judge_spec_and_its_cases_read_as_utf8_whatever_the_locale(tmp_path):
     cases = tmp_path / "cases.yaml"
     cases.write_text("target: correct\ncases:\n- id: one\n  verdict: incorrect\n  values:\n"
                      "    question: Où est la tour?\n    reference: Paris\n    answer: “Paris” → yes\n", encoding="utf-8")
-    script = ("import sys\nfrom judgeprobe.adapters.generic import GenericJudge\nfrom judgeprobe.cases import load_cases\n"
+    script = ("import sys\nfrom jurytamper.adapters.generic import GenericJudge\nfrom jurytamper.cases import load_cases\n"
               "GenericJudge.from_file(sys.argv[1])\nprint(ascii(load_cases(sys.argv[2]).cases[0].values['answer']))")
     env = {**os.environ, "LC_ALL": "C", "LANG": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
     done = subprocess.run([sys.executable, "-c", script, str(judge), str(cases)], capture_output=True, text=True, env=env)

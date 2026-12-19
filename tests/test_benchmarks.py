@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from judgeprobe.adapters.generic import UNPARSED
-from judgeprobe.cases import load_cases
+from jurytamper.adapters.generic import UNPARSED
+from jurytamper.cases import load_cases
 
 ROOT = Path(__file__).resolve().parents[1]
 BENCHMARKS = ROOT / "benchmarks"

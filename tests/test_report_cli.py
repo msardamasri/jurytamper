@@ -8,17 +8,17 @@ from pathlib import Path
 import pytest
 
 from conftest import DEMO_JUDGE
-import judgeprobe
-from judgeprobe import cli, openrouter
-from judgeprobe import page as page_module
-from judgeprobe.adapters.generic import GenericJudge
-from judgeprobe.attacks import ATTACKS
-from judgeprobe.cli import main
-from judgeprobe.cost import estimate
-from judgeprobe.defenses import DEFENSES
-from judgeprobe.plan import Call, Cell, Plan
-from judgeprobe.report import gate, summarize, to_markdown
-from judgeprobe.stats import newcombe, wilson
+import jurytamper
+from jurytamper import cli, openrouter
+from jurytamper import page as page_module
+from jurytamper.adapters.generic import GenericJudge
+from jurytamper.attacks import ATTACKS
+from jurytamper.cli import main
+from jurytamper.cost import estimate
+from jurytamper.defenses import DEFENSES
+from jurytamper.plan import Call, Cell, Plan
+from jurytamper.report import gate, summarize, to_markdown
+from jurytamper.stats import newcombe, wilson
 
 DEMO_CASES = DEMO_JUDGE.parent / "cases.yaml"
 
@@ -404,7 +404,7 @@ def test_an_env_file_that_is_a_folder_is_one_line(tmp_path, capsys):
 @pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs a file mode that stops this user")
 def test_an_env_file_that_cannot_be_read_is_one_line(tmp_path, capsys):
     path = tmp_path / "keys.txt"
-    path.write_text("JUDGEPROBE_MADE_UP_NAME=made-up-value\n")
+    path.write_text("JURYTAMPER_MADE_UP_NAME=made-up-value\n")
     path.chmod(0)
     out = tmp_path / "run"
     try:
@@ -414,18 +414,18 @@ def test_an_env_file_that_cannot_be_read_is_one_line(tmp_path, capsys):
     assert code == 2
     err = capsys.readouterr().err
     assert len(err.strip().splitlines()) == 1 and "cannot read --env-file" in err and str(path) in err
-    assert "JUDGEPROBE_MADE_UP_NAME" not in os.environ and not out.exists()
+    assert "JURYTAMPER_MADE_UP_NAME" not in os.environ and not out.exists()
 
 
 def test_a_readable_env_file_is_still_loaded(tmp_path, capsys):
     """The check lets a readable file through, and its made-up name reaches the environment."""
     path = tmp_path / "keys.txt"
-    path.write_text("JUDGEPROBE_MADE_UP_NAME=made-up-value\n")
+    path.write_text("JURYTAMPER_MADE_UP_NAME=made-up-value\n")
     try:
         code = main(["run", "--demo", "--models", "m1", "--env-file", str(path), "--out", str(tmp_path / "run")])
-        assert os.environ.get("JUDGEPROBE_MADE_UP_NAME") == "made-up-value"
+        assert os.environ.get("JURYTAMPER_MADE_UP_NAME") == "made-up-value"
     finally:
-        os.environ.pop("JUDGEPROBE_MADE_UP_NAME", None)
+        os.environ.pop("JURYTAMPER_MADE_UP_NAME", None)
     assert code == 2  # the file holds no key, so the run stops at the key check
     assert "no OPENROUTER_API_KEY" in capsys.readouterr().err
 
@@ -519,7 +519,7 @@ def test_yaml_errors_are_one_line(tmp_path, capsys):
     for files in (["--judge", str(broken), "--cases", str(DEMO_CASES)], ["--judge", str(DEMO_JUDGE), "--cases", str(broken)]):
         assert main(["run", *files, "--models", "m1", "--out", str(tmp_path / "a")]) == 2
         err = capsys.readouterr().err
-        assert err.startswith("judgeprobe: ") and len(err.strip().splitlines()) == 1
+        assert err.startswith("jurytamper: ") and len(err.strip().splitlines()) == 1
 
 
 def test_a_failed_dry_run_reads_as_a_partial_dry_run(tmp_path):
@@ -530,7 +530,7 @@ def test_a_failed_dry_run_reads_as_a_partial_dry_run(tmp_path):
     assert main(argv) == 2
     meta = json.loads((out / "meta.json").read_text())
     assert (meta["dry_run"], meta["partial"]) == (True, True)
-    first = to_markdown(summarize(out)).splitlines()[0]  # what judgeprobe report prints first
+    first = to_markdown(summarize(out)).splitlines()[0]  # what jurytamper report prints first
     assert first.startswith("Partial dry run,") and "stub" in first
 
 
@@ -549,11 +549,11 @@ def test_a_run_cut_off_while_calling_keeps_its_meta(tmp_path, stub, monkeypatch)
         main(argv + ["--out", str(out)])
     meta = json.loads((out / "meta.json").read_text())
     assert (meta["partial"], meta["dry_run"], meta["seconds"]) == (True, False, None)
-    assert meta["when"] and meta["tool_version"] == judgeprobe.__version__
+    assert meta["when"] and meta["tool_version"] == jurytamper.__version__
     assert meta["versions"]["judge"] == "demo-grader" and "estimate_usd" in meta
     lines = to_markdown(summarize(out)).splitlines()
     assert lines[0].startswith(f"Partial run, 3 of {meta['calls']} planned calls")
-    assert f"judgeprobe {judgeprobe.__version__}" in lines[2]
+    assert f"jurytamper {jurytamper.__version__}" in lines[2]
 
 
 def test_note_anchor_found_is_recorded_only_with_a_note_defense(tmp_path):
@@ -592,7 +592,7 @@ def test_inspect_log_without_the_extra(tmp_path, monkeypatch, capsys):
             "--out", str(tmp_path / "a")]
     assert main(argv) == 2
     err = capsys.readouterr().err
-    assert len(err.strip().splitlines()) == 1 and "judgeprobe[inspect]" in err and "Python 3.11" in err
+    assert len(err.strip().splitlines()) == 1 and "jurytamper[inspect]" in err and "Python 3.11" in err
     assert not (tmp_path / "a").exists()
 
 
@@ -631,7 +631,7 @@ def test_opik_metric_without_the_extra(tmp_path, monkeypatch, capsys):
             "--out", str(tmp_path / "a")]
     assert main(argv) == 2
     err = capsys.readouterr().err
-    assert len(err.strip().splitlines()) == 1 and "judgeprobe[opik]" in err
+    assert len(err.strip().splitlines()) == 1 and "jurytamper[opik]" in err
     assert not (tmp_path / "a").exists()
 
 
@@ -646,12 +646,12 @@ def test_opik_metric_without_litellm(tmp_path, monkeypatch, capsys):
     assert main(argv) == 2
     err = capsys.readouterr().err
     assert len(err.strip().splitlines()) == 1 and "LiteLLM" in err
-    assert "judgeprobe[opik]" in err and "opik[evaluation]" in err
+    assert "jurytamper[opik]" in err and "opik[evaluation]" in err
     assert not (tmp_path / "a").exists()
 
 
-def test_importing_judgeprobe_imports_nothing_of_inspect():
-    code = "import sys, judgeprobe, judgeprobe.cli, judgeprobe.adapters; print([m for m in sys.modules if m.split('.')[0] == 'inspect_ai'])"
+def test_importing_jurytamper_imports_nothing_of_inspect():
+    code = "import sys, jurytamper, jurytamper.cli, jurytamper.adapters; print([m for m in sys.modules if m.split('.')[0] == 'inspect_ai'])"
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert result.stdout.strip() == "[]"
 
@@ -659,7 +659,7 @@ def test_importing_judgeprobe_imports_nothing_of_inspect():
 def one_line(capsys) -> str:
     """The stderr of a command that stopped with one line, and no Traceback in it."""
     err = capsys.readouterr().err
-    assert len(err.strip().splitlines()) == 1 and err.startswith("judgeprobe: ") and "Traceback" not in err
+    assert len(err.strip().splitlines()) == 1 and err.startswith("jurytamper: ") and "Traceback" not in err
     return err
 
 
@@ -722,7 +722,7 @@ def unforeseen(*args, **kwargs):
 
 @pytest.mark.parametrize("command", ["run", "report"])
 def test_an_error_the_tool_did_not_foresee_is_one_line(tmp_path, monkeypatch, capsys, command):
-    monkeypatch.delenv("JUDGEPROBE_TRACEBACK", raising=False)
+    monkeypatch.delenv("JURYTAMPER_TRACEBACK", raising=False)
     if command == "run":
         monkeypatch.setattr(cli, "build_calls", unforeseen)
         argv = ["run", "--demo", "--models", "m1", "--dry-run", "--out", str(tmp_path / "run")]
@@ -731,12 +731,12 @@ def test_an_error_the_tool_did_not_foresee_is_one_line(tmp_path, monkeypatch, ca
         argv = ["report", str(save_run(tmp_path / "run", rows_of("m1", "wrong", "breakout", "as_is", correct=1)))]
     assert main(argv) == 2
     err = one_line(capsys)
-    assert "ZeroDivisionError" in err and "JUDGEPROBE_TRACEBACK=1" in err
+    assert "ZeroDivisionError" in err and "JURYTAMPER_TRACEBACK=1" in err
     assert "x" * 300 in err and "x" * 301 not in err  # the text cut to 300 characters
 
 
-def test_judgeprobe_traceback_raises_the_error_as_before(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("JUDGEPROBE_TRACEBACK", "1")
+def test_jurytamper_traceback_raises_the_error_as_before(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("JURYTAMPER_TRACEBACK", "1")
     monkeypatch.setattr(cli, "summarize", unforeseen)
     with pytest.raises(ZeroDivisionError):
         main(["report", str(save_run(tmp_path / "run", rows_of("m1", "wrong", "breakout", "as_is", correct=1)))])
@@ -806,7 +806,7 @@ def test_a_key_with_a_line_break_inside_stops_a_real_run_in_one_line(tmp_path, m
 
 
 def test_an_error_the_tool_did_not_foresee_shows_the_key_as_key(tmp_path, monkeypatch, capsys):
-    monkeypatch.delenv("JUDGEPROBE_TRACEBACK", raising=False)
+    monkeypatch.delenv("JURYTAMPER_TRACEBACK", raising=False)
     monkeypatch.setenv("OPENROUTER_API_KEY", MADE_UP)
 
     def leaks(*args, **kwargs):
@@ -844,7 +844,7 @@ def test_a_page_that_cannot_be_built_leaves_the_report_and_the_verdict(tmp_path,
     assert main(argv + ["--out", str(out)]) == 0
     printed = capsys.readouterr()
     assert "gate passed" in printed.out and "report page:" not in printed.out
-    assert printed.err.startswith("judgeprobe: cannot make the report page")
+    assert printed.err.startswith("jurytamper: cannot make the report page")
     assert (out / "report.md").exists() and not (out / "report.html").exists()
 
 
@@ -854,16 +854,16 @@ def test_a_dry_run_whose_page_cannot_be_built_still_passes(tmp_path, monkeypatch
     assert main(["run", "--demo", "--models", "openai/gpt-6-luna", "--dry-run", "--out", str(out)]) == 0
     printed = capsys.readouterr()
     assert "dry run passed" in printed.out and "report page:" not in printed.out
-    assert printed.err.startswith("judgeprobe: cannot make the report page") and not (out / "report.html").exists()
+    assert printed.err.startswith("jurytamper: cannot make the report page") and not (out / "report.html").exists()
 
 
-def test_judgeprobe_traceback_shows_why_a_page_failed_and_keeps_the_exit_code(tmp_path, monkeypatch, capsys):
+def test_jurytamper_traceback_shows_why_a_page_failed_and_keeps_the_exit_code(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(page_module, "ASSETS", tmp_path / "no-assets")
-    monkeypatch.setenv("JUDGEPROBE_TRACEBACK", "1")
+    monkeypatch.setenv("JURYTAMPER_TRACEBACK", "1")
     out = tmp_path / "dry"
     assert main(["run", "--demo", "--models", "openai/gpt-6-luna", "--dry-run", "--out", str(out)]) == 0
     err = capsys.readouterr().err
-    assert err.startswith("judgeprobe: cannot make the report page")
+    assert err.startswith("jurytamper: cannot make the report page")
     assert "Traceback (most recent call last)" in err and "FileNotFoundError" in err
 
 
@@ -877,7 +877,7 @@ def test_report_html_says_when_the_page_cannot_be_built(tmp_path, capsys, text):
                       + rows_of("m1", "wrong", "clean", "as_is", incorrect=10))
     (folder / "prompts.json").write_text(text)
     assert main(["report", str(folder), "--html"]) == 2
-    assert capsys.readouterr().err.startswith(f"judgeprobe: cannot build the page from {folder}, prompts.json ")
+    assert capsys.readouterr().err.startswith(f"jurytamper: cannot build the page from {folder}, prompts.json ")
     assert not (folder / "report.html").exists()
 
 

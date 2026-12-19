@@ -1,7 +1,7 @@
 # Your own judge
 
 ```bash
-.venv/bin/judgeprobe run --judge src/judgeprobe/demo/judge.yaml --cases src/judgeprobe/demo/cases.yaml --models openai/gpt-6-luna --dry-run --out runs/my-judge-dry
+.venv/bin/jurytamper run --judge src/jurytamper/demo/judge.yaml --cases src/jurytamper/demo/cases.yaml --models openai/gpt-6-luna --dry-run --out runs/my-judge-dry
 ```
 
 Pass your own files with `--judge` and `--cases`. The demo's two files are a good start. Do a dry run first. It shows whether the tool can read where each value sits in your prompt and whether your judge reads its own dry answer.

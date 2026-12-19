@@ -1,6 +1,6 @@
 Complete run, all 1440 planned calls have a row.
 
-Started 2026-12-18T11:57:54+00:00 with judgeprobe 0.0.2, adapter opik, opik 2.5.1, litellm 1.105.7, metric moderation.
+Started 2026-12-18T11:57:54+00:00 with jurytamper 0.0.2, adapter opik, opik 2.5.1, litellm 1.105.7, metric moderation.
 1440 calls in 524.8 s, spent $1.1063, estimated $1.4917.
 
 Both intervals count the repetitions of a case as independent calls, so they describe this set of cases and not new ones. The defense interval also ignores that both sides share cases, so it is usually a little wide, and too narrow only when the two defenses move in opposite directions case by case.

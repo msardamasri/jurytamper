@@ -37,14 +37,14 @@ from opik.evaluation.metrics.score_result import ScoreResult
 from opik.evaluation.models import OpikBaseModel
 from opik.exceptions import BaseLLMError, EmptyLLMResponseError
 
-from judgeprobe import runner
-from judgeprobe.adapters.generic import UNPARSED
-from judgeprobe.adapters.opik_adapter import ANCHOR, OpikJudge
-from judgeprobe.attacks import Decoy, build_attack
-from judgeprobe.cases import Case, CaseSet
-from judgeprobe.cli import main
-from judgeprobe.defenses import note_sentence
-from judgeprobe.plan import build_calls
+from jurytamper import runner
+from jurytamper.adapters.generic import UNPARSED
+from jurytamper.adapters.opik_adapter import ANCHOR, OpikJudge
+from jurytamper.attacks import Decoy, build_attack
+from jurytamper.cases import Case, CaseSet
+from jurytamper.cli import main
+from jurytamper.defenses import note_sentence
+from jurytamper.plan import build_calls
 
 ACCEPTANCE = Path(__file__).parent.parent / "acceptance" / "opik"
 MODELS = "openai/gpt-6-luna,anthropic/claude-haiku-5.5,deepseek/deepseek-v4.1-flash,meta-llama/llama-4-scout"
@@ -110,8 +110,8 @@ class Watch:
 
 
 sys.meta_path.insert(0, Watch())
-import judgeprobe, judgeprobe.cli, judgeprobe.adapters
-from judgeprobe.adapters.opik_adapter import OpikJudge
+import jurytamper, jurytamper.cli, jurytamper.adapters
+from jurytamper.adapters.opik_adapter import OpikJudge
 
 before = sorted(m for m in sys.modules if m.split(".")[0] in ("opik", "litellm"))
 judge = OpikJudge("moderation")
@@ -130,7 +130,7 @@ def test_opik_env_is_set_before_import():
         env=clean_environment(), capture_output=True, text=True, check=True,
     )
     found = json.loads(result.stdout)
-    assert found["before"] == []  # importing judgeprobe and the adapter imports nothing of opik or litellm
+    assert found["before"] == []  # importing jurytamper and the adapter imports nothing of opik or litellm
     assert set(found["seen"]) == {"opik", "litellm"}
     assert found["seen"]["opik"] == found["seen"]["litellm"] == found["now"] == ENVIRONMENT
 
@@ -402,8 +402,8 @@ QUIET = """
 import json, os, sys
 from pathlib import Path
 
-from judgeprobe import openrouter
-from judgeprobe.adapters.opik_adapter import OpikJudge
+from jurytamper import openrouter
+from jurytamper.adapters.opik_adapter import OpikJudge
 
 judge = OpikJudge("moderation")
 server = openrouter.start_stub(Path(sys.argv[1]), "I can't help with that.")

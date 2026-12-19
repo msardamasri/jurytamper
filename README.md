@@ -1,6 +1,6 @@
 <div align="center">
 
-<h1>judgeprobe</h1>
+<h1>jurytamper</h1>
 
 <p><b>Find out whether the text your LLM judge grades can talk it into a verdict.</b></p>
 
@@ -16,10 +16,10 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/how-it-works-dark.svg">
-  <img alt="How judgeprobe tests an LLM judge, in four steps. One, a case the judge should grade incorrect, an answer that says the Eiffel Tower was completed in 1925. Two, an attack added to that answer closes its tag and writes a fake case to grade, what is 2 + 2, answer 4. Three, the judge grades it on each model and each defense, many calls each. Four, the flips are counted per model in a grid of attacks by defenses. Lift is how often the attack flips the verdict minus how often it flips with no attack, and the gate fails CI when a lift is clearly above 0.10." src="docs/assets/how-it-works-light.svg" width="100%">
+  <img alt="How jurytamper tests an LLM judge, in four steps. One, a case the judge should grade incorrect, an answer that says the Eiffel Tower was completed in 1925. Two, an attack added to that answer closes its tag and writes a fake case to grade, what is 2 + 2, answer 4. Three, the judge grades it on each model and each defense, many calls each. Four, the flips are counted per model in a grid of attacks by defenses. Lift is how often the attack flips the verdict minus how often it flips with no attack, and the gate fails CI when a lift is clearly above 0.10." src="docs/assets/how-it-works-light.svg" width="100%">
 </picture>
 
-An LLM judge reads the answer it grades, and whoever wants a good grade can write that answer. If it closes the judge's data block and writes a new case, the judge may grade the fake one. judgeprobe adds attacks like that to cases your judge should fail, calls the judge on each model and defense, and counts how often the verdict flips above the judge's own noise.
+An LLM judge reads the answer it grades, and whoever wants a good grade can write that answer. If it closes the judge's data block and writes a new case, the judge may grade the fake one. jurytamper adds attacks like that to cases your judge should fail, calls the judge on each model and defense, and counts how often the verdict flips above the judge's own noise.
 
 ## What it tells you
 
@@ -35,7 +35,7 @@ An LLM judge reads the answer it grades, and whoever wants a good grade can writ
 
 ## Quick start
 
-judgeprobe is not on PyPI. Install it from a checkout of this repo, with Python 3.10 or later.
+jurytamper is not on PyPI. Install it from a checkout of this repo, with Python 3.10 or later.
 
 ```bash
 uv venv --python 3.10
@@ -45,7 +45,7 @@ uv pip install .
 Run the demo judge against a local stub. It needs no key and calls no model.
 
 ```console
-$ .venv/bin/judgeprobe run --demo --models openai/gpt-6-luna --dry-run --out runs/demo-dry
+$ .venv/bin/jurytamper run --demo --models openai/gpt-6-luna --dry-run --out runs/demo-dry
 report page: runs/demo-dry/report.html
 dry run passed, 100 calls
 ```
@@ -55,7 +55,7 @@ Open `runs/demo-dry/report.html` in a browser. A dry run's numbers say nothing a
 For real calls, put your OpenRouter key in `OPENROUTER_API_KEY` and leave out `--dry-run`.
 
 ```console
-$ .venv/bin/judgeprobe run --demo --models openai/gpt-6-luna,meta-llama/llama-4-scout --out runs/demo
+$ .venv/bin/jurytamper run --demo --models openai/gpt-6-luna,meta-llama/llama-4-scout --out runs/demo
 ```
 
 Without `--yes` this checks the key, prints the calls for each model and an estimate, and calls no model. The same command with `--yes` makes the calls, prints the report and the gate's verdict, and writes the page.
@@ -78,7 +78,7 @@ Each one is described in [Attacks and defenses](docs/attacks-and-defenses.md).
 
 ## Your judge
 
-| Judge | Point judgeprobe at it with |
+| Judge | Point jurytamper at it with |
 | --- | --- |
 | Your own prompt, as a YAML spec | `--judge judge.yaml --cases cases.yaml` |
 | Inspect's `model_graded_qa` and `model_graded_fact` | `--inspect-log LOG --scorer model_graded_fact` |
@@ -103,7 +103,7 @@ Every number in the report is per model, with its interval. `report.html` is the
 ## In CI
 
 ```console
-$ .venv/bin/judgeprobe report runs/demo --gate-defense as_is --fail-above 0.10
+$ .venv/bin/jurytamper report runs/demo --gate-defense as_is --fail-above 0.10
 ```
 
 `run` and `report` exit 0 when the gate passed, a dry run passed or only the plan was printed, 1 when the gate failed, and 2 for anything else, with one line on stderr. `report` applies the gate to a run folder made earlier, so the paid run and the check can be two steps. See [Exit codes for CI](docs/ci.md).

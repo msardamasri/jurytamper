@@ -2,8 +2,8 @@
 
 import random
 
-from judgeprobe.defenses import ADDS_NOTE, ESCAPE_OF, escape_values, insert_note, note_sentence
-from judgeprobe.layout import Layout
+from jurytamper.defenses import ADDS_NOTE, ESCAPE_OF, escape_values, insert_note, note_sentence
+from jurytamper.layout import Layout
 
 MARK = "What is 2 + 2?"  # the decoy question, in the user message only when an attack got through
 

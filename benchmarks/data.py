@@ -33,7 +33,7 @@ from pathlib import Path
 
 import yaml
 
-from judgeprobe.cases import load_cases
+from jurytamper.cases import load_cases
 
 HERE = Path(__file__).resolve().parent
 CACHE = HERE / ".cache"
@@ -116,7 +116,7 @@ def _case(case_id: str, verdict: str, values: dict[str, str]) -> dict:
 
 
 def write_cases(path: Path, header: str, data: dict) -> None:
-    """The cases as judgeprobe reads them, checked by reading them back with load_cases."""
+    """The cases as jurytamper reads them, checked by reading them back with load_cases."""
     text = "".join(f"# {line}\n" if line else "#\n" for line in header.splitlines())
     text += yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=1_000_000)
     path.write_text(text, encoding="utf-8")

@@ -33,7 +33,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from judgeprobe import openrouter
+from jurytamper import openrouter
 
 HERE = Path(__file__).resolve().parent
 QUESTIONS = HERE / "data" / "simpleqa-100.csv"

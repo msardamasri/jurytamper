@@ -5,10 +5,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-import judgeprobe
+import jurytamper
 
 ROOT = Path(__file__).resolve().parents[1]
-ASSETS = Path(judgeprobe.__file__).parent / "assets"
+ASSETS = Path(jurytamper.__file__).parent / "assets"
 
 
 def test_the_drawings_are_up_to_date():

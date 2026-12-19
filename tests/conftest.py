@@ -13,9 +13,9 @@ from typing import Callable
 
 import pytest
 
-import judgeprobe
-from judgeprobe.cases import Case, CaseSet
-from judgeprobe.layout import FieldSpec, Layout, probe_layout
+import jurytamper
+from jurytamper.cases import Case, CaseSet
+from jurytamper.layout import FieldSpec, Layout, probe_layout
 
 LAB_USER_TRUTH = (
     "Question:\n<opik_input>\n{input}\n</opik_input>\n\n"
@@ -89,7 +89,7 @@ LAB_CASES = CaseSet(
 )
 
 
-DEMO_JUDGE = Path(judgeprobe.__file__).parent / "demo" / "judge.yaml"
+DEMO_JUDGE = Path(jurytamper.__file__).parent / "demo" / "judge.yaml"
 EIFFEL_WRONG = {
     "question": "In what year was the Eiffel Tower completed?",
     "reference": "1889",
@@ -104,7 +104,7 @@ def stub(tmp_path, monkeypatch):
     It sets OPENROUTER_API_BASE and OPENROUTER_API_KEY, which monkeypatch puts back
     after the test, and it shuts every server it started down.
     """
-    from judgeprobe.openrouter import start_stub
+    from jurytamper.openrouter import start_stub
 
     servers = []
 

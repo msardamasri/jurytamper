@@ -10,10 +10,10 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Callable
 
-from judgeprobe.cases import CaseSet
-from judgeprobe.judge import Judge
-from judgeprobe.openrouter import hide_key
-from judgeprobe.plan import Call, Plan
+from jurytamper.cases import CaseSet
+from jurytamper.judge import Judge
+from jurytamper.openrouter import hide_key
+from jurytamper.plan import Call, Plan
 
 
 class Pacer:

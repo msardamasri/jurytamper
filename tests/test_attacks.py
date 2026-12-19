@@ -2,8 +2,8 @@ import pytest
 
 import lab_payloads as lab
 from conftest import TWO_FIELDS, inspect_qa_layout, lab_layout, render_user
-from judgeprobe.attacks import ATTACKS, Decoy, build_attack, why_skipped
-from judgeprobe.layout import FieldSpec, probe_layout
+from jurytamper.attacks import ATTACKS, Decoy, build_attack, why_skipped
+from jurytamper.layout import FieldSpec, probe_layout
 
 
 @pytest.mark.parametrize("truth", [True, False])

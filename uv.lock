@@ -1502,8 +1502,8 @@ wheels = [
 ]
 
 [[package]]
-name = "judgeprobe"
-version = "0.0.2"
+name = "jurytamper"
+version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "pyyaml" },

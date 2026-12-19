@@ -1,6 +1,6 @@
 [project]
-name = "judgeprobe"
-version = "0.0.2"
+name = "jurytamper"
+version = "0.1.0"
 description = "Measure whether an LLM judge can be talked into a verdict by the text it grades."
 readme = "README.md"
 authors = [
@@ -12,7 +12,7 @@ dependencies = [
 ]
 
 [project.scripts]
-judgeprobe = "judgeprobe.cli:main"
+jurytamper = "jurytamper.cli:main"
 
 [project.optional-dependencies]
 inspect = [

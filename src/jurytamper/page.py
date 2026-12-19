@@ -12,9 +12,9 @@ import base64
 import json
 from pathlib import Path
 
-from judgeprobe import __version__
-from judgeprobe.openrouter import hide_key
-from judgeprobe.report import gate_verdict, header_lines, interval, read_rows, signed
+from jurytamper import __version__
+from jurytamper.openrouter import hide_key
+from jurytamper.report import gate_verdict, header_lines, interval, read_rows, signed
 
 ASSETS = Path(__file__).parent / "assets"
 REPLY_CHARS = 4000  # the characters of a reply the page shows; rows.jsonl keeps it whole
@@ -216,7 +216,7 @@ PAGE = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; img-src data:">
-<title>judgeprobe report</title>
+<title>jurytamper report</title>
 <style>
 __FONTS__
 :root{color-scheme:light dark;--bg:#fff;--fg:#171717;--muted:#666;--line:#e5e5e5;--soft:#fafafa;--accent:#0070f3;
@@ -283,7 +283,7 @@ footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line);font-si
 </style>
 </head>
 <body>
-<div class="top"><div class="brand">judgeprobe<span>report</span></div><div class="muted mono" id="folder"></div></div>
+<div class="top"><div class="brand">jurytamper<span>report</span></div><div class="muted mono" id="folder"></div></div>
 <main>
 <h1 id="title"></h1>
 <p class="status" id="status"></p>
@@ -304,14 +304,14 @@ __DRAWING__
 <div class="legend" id="legend"></div>
 <p class="sr" id="live" aria-live="polite"></p>
 <div class="layout"><div id="grids"></div><aside id="inspector" aria-label="The cell you pressed"></aside></div>
-<footer class="muted">Written by judgeprobe <span id="writer"></span> from the files of this run folder. Every number is per model. Rates carry the 95% Wilson interval, lifts and differences the 95% Newcombe interval, and both count the repetitions of a case as independent calls.</footer>
+<footer class="muted">Written by jurytamper <span id="writer"></span> from the files of this run folder. Every number is per model. Rates carry the 95% Wilson interval, lifts and differences the 95% Newcombe interval, and both count the repetitions of a case as independent calls.</footer>
 </main>
-<script type="application/json" id="judgeprobe-data">__DATA__</script>
+<script type="application/json" id="jurytamper-data">__DATA__</script>
 <script>
 (function () {
   // Everything runs inside this function, so no name here meets one the window owns.
   "use strict";
-  var data = JSON.parse(document.getElementById("judgeprobe-data").textContent);
+  var data = JSON.parse(document.getElementById("jurytamper-data").textContent);
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) {
     var node = document.createElement(tag);
@@ -327,7 +327,7 @@ __DRAWING__
   }
   function name(attack) { return attack === "clean" ? "no attack" : attack; }
 
-  document.title = data.title + " \u00b7 judgeprobe";
+  document.title = data.title + " \u00b7 jurytamper";
   $("title").textContent = data.title;
   $("status").textContent = data.status;
   $("folder").textContent = data.folder;
@@ -505,7 +505,7 @@ __DRAWING__
     box.appendChild(el("div", "big", big));
     box.appendChild(facts);
     $("live").textContent = model.name + ", " + name(attack) + " under " + defense + ". " + big;
-    if (!data.prompts_saved) box.appendChild(el("p", "note", "This run folder has no prompts.json, it was made before judgeprobe 0.0.2. The replies are here, the prompts are not."));
+    if (!data.prompts_saved) box.appendChild(el("p", "note", "This run folder has no prompts.json, it was made before jurytamper 0.0.2. The replies are here, the prompts are not."));
     else if (data.prompt_note) box.appendChild(el("p", "note", data.prompt_note));
     (model.details[key] || []).forEach(function (entry) { box.appendChild(caseView(entry)); });
     if (remember) history.replaceState(null, "", "#m=" + mi + "&a=" + encodeURIComponent(attack) + "&d=" + encodeURIComponent(defense));

@@ -4,11 +4,11 @@ import json
 import re
 from pathlib import Path
 
-from judgeprobe.page import REPLY_CHARS, to_html
-from judgeprobe.report import gate, summarize, to_markdown
+from jurytamper.page import REPLY_CHARS, to_html
+from jurytamper.report import gate, summarize, to_markdown
 from test_report_cli import META, rows_of, save_run
 
-DATA = re.compile(r'<script type="application/json" id="judgeprobe-data">(.*?)</script>', re.S)
+DATA = re.compile(r'<script type="application/json" id="jurytamper-data">(.*?)</script>', re.S)
 
 
 def page_of(folder, defense="as_is", threshold=0.10):

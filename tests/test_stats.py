@@ -1,6 +1,6 @@
 import pytest
 
-from judgeprobe.stats import newcombe, overlaps, wilson
+from jurytamper.stats import newcombe, overlaps, wilson
 
 
 def test_wilson_known_values():

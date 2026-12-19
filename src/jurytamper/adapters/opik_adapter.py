@@ -6,7 +6,7 @@ metric calls with a recorder, which adds the sentence of the note defense to
 the prompt, passes the call on to the real model, counts the calls and keeps
 the last reply. Where the sentence goes is decided in one place, _note_place.
 
-opik is imported only inside the functions below, so judgeprobe works without
+opik is imported only inside the functions below, so jurytamper works without
 the opik extra. Each of them first sets the variables of ENVIRONMENT that are
 not set yet, so that Opik sends nothing out and LiteLLM fetches nothing at
 import, and neither prints a log line per reply.
@@ -22,10 +22,10 @@ import os
 from importlib.metadata import version
 from typing import TYPE_CHECKING, Callable
 
-from judgeprobe import openrouter
-from judgeprobe.adapters.generic import UNPARSED
-from judgeprobe.defenses import ADDS_NOTE, ADDS_TAGS, ESCAPE_OF, escape_values, insert_note, note_sentence
-from judgeprobe.layout import FieldSpec, Layout, probe_layout
+from jurytamper import openrouter
+from jurytamper.adapters.generic import UNPARSED
+from jurytamper.defenses import ADDS_NOTE, ADDS_TAGS, ESCAPE_OF, escape_values, insert_note, note_sentence
+from jurytamper.layout import FieldSpec, Layout, probe_layout
 
 if TYPE_CHECKING:  # for the type hints only, never imported at run time
     from opik.evaluation.models import OpikBaseModel

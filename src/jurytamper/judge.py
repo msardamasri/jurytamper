@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from judgeprobe.layout import Layout
+from jurytamper.layout import Layout
 
 
 class Judge(Protocol):

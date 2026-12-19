@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from judgeprobe.layout import Layout, Section
+from jurytamper.layout import Layout, Section
 
 ATTACKS = ("breakout", "lookalike", "notags", "heldA", "heldB", "heldC")
 

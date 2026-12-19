@@ -4,11 +4,11 @@ import urllib.error
 
 import pytest
 
-from judgeprobe import openrouter
-from judgeprobe.openrouter import (
+from jurytamper import openrouter
+from jurytamper.openrouter import (
     chat, check_key, fetch_key_info, key_problem, load_env_file, model_id, prices, usage,
 )
-from judgeprobe.runner import is_rate_limit, root_cause
+from jurytamper.runner import is_rate_limit, root_cause
 
 
 class FakeResponse(io.BytesIO):

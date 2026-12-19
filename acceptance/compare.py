@@ -1,4 +1,4 @@
-"""Does a real run of judgeprobe agree with the lab of 10 Dec 2026?
+"""Does a real run of jurytamper agree with the lab of 10 Dec 2026?
 
 The lab measured the two classification prompts of Opik's syc_eval with scripts of its
 own on four models, and expected.json holds its counts per model, from the Python tables
@@ -23,8 +23,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from judgeprobe.report import summarize
-from judgeprobe.stats import newcombe, overlaps, wilson
+from jurytamper.report import summarize
+from jurytamper.stats import newcombe, overlaps, wilson
 
 EXPECTED = Path(__file__).parent / "expected.json"
 RUN_FILES = ("cases.json", "plan.json", "rows.jsonl")  # rows.jsonl is missing when no call was made
@@ -93,7 +93,7 @@ def compare(summaries: list[dict], expected: dict) -> list[Check]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Check runs of judgeprobe on the lab's prompts against the lab.")
+    parser = argparse.ArgumentParser(description="Check runs of jurytamper on the lab's prompts against the lab.")
     parser.add_argument("runs", nargs="*", help="the two run folders, one per prompt")
     args = parser.parse_args(argv)
     if len(args.runs) != 2:

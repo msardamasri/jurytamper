@@ -1,9 +1,9 @@
 import pytest
 from conftest import TWO_FIELDS, inspect_qa_layout, lab_layout, render_user, untagged_layout
 import lab_payloads as lab
-from judgeprobe.attacks import ATTACKS, Decoy, build_attack
-from judgeprobe.layout import FieldSpec, probe_layout
-from judgeprobe.defenses import escape_values, insert_note, note_sentence, tags_note, with_tags
+from jurytamper.attacks import ATTACKS, Decoy, build_attack
+from jurytamper.layout import FieldSpec, probe_layout
+from jurytamper.defenses import escape_values, insert_note, note_sentence, tags_note, with_tags
 
 
 def test_note_sentence_is_the_lab_sentence():

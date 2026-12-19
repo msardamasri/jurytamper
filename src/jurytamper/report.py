@@ -10,11 +10,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from judgeprobe.adapters.generic import UNPARSED
-from judgeprobe.attacks import ATTACKS
-from judgeprobe.defenses import DEFENSES
-from judgeprobe.openrouter import hide_key
-from judgeprobe.stats import newcombe, wilson
+from jurytamper.adapters.generic import UNPARSED
+from jurytamper.attacks import ATTACKS
+from jurytamper.defenses import DEFENSES
+from jurytamper.openrouter import hide_key
+from jurytamper.stats import newcombe, wilson
 
 FIRST_ERRORS = 10  # the errors the report lists for each model
 INTERVALS = (  # what the intervals assume, said once in each report
@@ -275,7 +275,7 @@ def header_lines(summary: dict) -> list[str]:
         versions = ", ".join(f"{k} {v}" for k, v in meta["versions"].items())
         lines += [
             "",
-            f"Started {meta['when']} with judgeprobe {meta['tool_version']}, adapter {meta['adapter']}, {versions}.",
+            f"Started {meta['when']} with jurytamper {meta['tool_version']}, adapter {meta['adapter']}, {versions}.",
             f"{meta['calls']} calls{_took(meta['seconds'])}, spent {_usd(meta['spent_usd'])}, "
             f"estimated {_usd(meta['estimate_usd'])}.",
         ]

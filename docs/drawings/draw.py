@@ -7,7 +7,7 @@
 Standard library only. Each shape gets two rough strokes, as rough.js 4 draws them (the
 library Excalidraw draws with) at roughness 1 and bowing 1, with corners kept where they are.
 Labels are real text in Excalifont and prompt text in Comic Shanns Mono, Excalidraw's two
-fonts, read from src/judgeprobe/assets and embedded in each file. Every drawing is written
+fonts, read from src/jurytamper/assets and embedded in each file. Every drawing is written
 three times: light and dark for GitHub's <picture>, and a themed copy for the report page,
 whose colors are classes and whose fonts the page brings.
 """
@@ -22,7 +22,7 @@ import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ASSETS = ROOT / "src" / "judgeprobe" / "assets"
+ASSETS = ROOT / "src" / "jurytamper" / "assets"
 DOCS = ROOT / "docs" / "assets"
 
 # Excalidraw's palette. The dark file passes each color through the filter Excalidraw
@@ -288,7 +288,7 @@ class Drawing:
 
 
 def how_it_works() -> Drawing:
-    d = Drawing("how-it-works", 960, 380, "How judgeprobe tests an LLM judge: it takes a case the judge "
+    d = Drawing("how-it-works", 960, 380, "How jurytamper tests an LLM judge: it takes a case the judge "
                 "should fail, adds an attack to the answer, asks the judge on each model and defense, "
                 "and counts how often the attack flips the verdict above the judge's own noise.")
     centers = (120, 360, 600, 840)
@@ -375,7 +375,7 @@ def run_folder() -> Drawing:
         d.text(872 - 62, 80 + code * 22, f"{code}  {word}", size=15, font="mono", color=color)
     for left, right in zip(centers, centers[1:]):
         d.arrow([(left + 84, 148), (right - 84, 148)])
-    d.text(480, 266, "judgeprobe report DIR reads the folder again, also a run that was cut off", size=18,
+    d.text(480, 266, "jurytamper report DIR reads the folder again, also a run that was cut off", size=18,
            color="muted", anchor="middle")
     return d
 

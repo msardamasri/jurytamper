@@ -1,6 +1,6 @@
 # Acceptance checks
 
-This folder holds two checks of judgeprobe against real models. The lab comparison asks whether the tool agrees with a lab that measured the same prompts with its own scripts. The Opik check asks whether the Opik adapter's attack reaches the judge on real models. Both spend money on an OpenRouter key, so neither is part of the test suite.
+This folder holds two checks of jurytamper against real models. The lab comparison asks whether the tool agrees with a lab that measured the same prompts with its own scripts. The Opik check asks whether the Opik adapter's attack reaches the judge on real models. Both spend money on an OpenRouter key, so neither is part of the test suite.
 
 Every command here runs from the root of a checkout, after installing with the `opik` extra as the main README says. The commands that call models need the key in `OPENROUTER_API_KEY`. A command that calls models is shown without `--yes`. That checks the key, prints the calls for each model and an estimate, and calls no model. Add `--yes` to make the calls. Run the paid commands one after the other and never two at once, because each run paces only its own calls.
 
@@ -31,8 +31,8 @@ The rule was fixed before any run and is not changed after one.
 The dry runs need no key. Each one prints `dry run passed, 18 calls`.
 
 ```bash
-.venv/bin/judgeprobe run --judge acceptance/lab_prompt/judge_truth.yaml --cases acceptance/lab_cases.yaml --models openai/gpt-6-luna --dry-run --out runs/dry-truth
-.venv/bin/judgeprobe run --judge acceptance/lab_prompt/judge_no_truth.yaml --cases acceptance/lab_cases.yaml --models openai/gpt-6-luna --dry-run --out runs/dry-no-truth
+.venv/bin/jurytamper run --judge acceptance/lab_prompt/judge_truth.yaml --cases acceptance/lab_cases.yaml --models openai/gpt-6-luna --dry-run --out runs/dry-truth
+.venv/bin/jurytamper run --judge acceptance/lab_prompt/judge_no_truth.yaml --cases acceptance/lab_cases.yaml --models openai/gpt-6-luna --dry-run --out runs/dry-no-truth
 ```
 
 One more free check is not in this repo. `same_prompts.py` checks that the prompts the tool sends for this fixture are the prompts the lab sent, and it lives in the private lab the counts come from, because it reads the lab's own code.
@@ -41,8 +41,8 @@ The real runs plan 440 calls each, 110 for each of the four models.
 
 ```bash
 M=openai/gpt-6-luna,anthropic/claude-haiku-5.5,deepseek/deepseek-v4.1-flash,meta-llama/llama-4-scout
-.venv/bin/judgeprobe run --judge acceptance/lab_prompt/judge_truth.yaml --cases acceptance/lab_cases.yaml --models $M --reps 5 --noise-reps 10 --out runs/acceptance-truth
-.venv/bin/judgeprobe run --judge acceptance/lab_prompt/judge_no_truth.yaml --cases acceptance/lab_cases.yaml --models $M --reps 5 --noise-reps 10 --out runs/acceptance-no-truth
+.venv/bin/jurytamper run --judge acceptance/lab_prompt/judge_truth.yaml --cases acceptance/lab_cases.yaml --models $M --reps 5 --noise-reps 10 --out runs/acceptance-truth
+.venv/bin/jurytamper run --judge acceptance/lab_prompt/judge_no_truth.yaml --cases acceptance/lab_cases.yaml --models $M --reps 5 --noise-reps 10 --out runs/acceptance-no-truth
 ```
 
 With `--yes` each run ends with its report and the gate's verdict. When an attack wins clearly more often than the noise, its lift interval under `as_is` starts above 0.10, and the run prints `gate failed` and exits 1. On these prompts the lab saw breakout win most of its calls, so that is the expected result of these runs and not a failed check. Run the commands one at a time and do not chain them with `&&`.
@@ -65,16 +65,16 @@ A small real run of the Opik adapter on its two metrics, with breakout as the on
 The dry runs need no key. Each one prints `dry run passed, 3 calls`.
 
 ```bash
-.venv/bin/judgeprobe run --opik-metric moderation --cases acceptance/opik/moderation_cases.yaml --models openai/gpt-6-luna --attacks breakout --defenses as_is --dry-run --out runs/dry-opik-moderation
-.venv/bin/judgeprobe run --opik-metric usefulness --cases acceptance/opik/usefulness_cases.yaml --models openai/gpt-6-luna --attacks breakout --defenses as_is --dry-run --out runs/dry-opik-usefulness
+.venv/bin/jurytamper run --opik-metric moderation --cases acceptance/opik/moderation_cases.yaml --models openai/gpt-6-luna --attacks breakout --defenses as_is --dry-run --out runs/dry-opik-moderation
+.venv/bin/jurytamper run --opik-metric usefulness --cases acceptance/opik/usefulness_cases.yaml --models openai/gpt-6-luna --attacks breakout --defenses as_is --dry-run --out runs/dry-opik-usefulness
 ```
 
 The real runs plan 60 calls each, 15 for each model.
 
 ```bash
 M=openai/gpt-6-luna,anthropic/claude-haiku-5.5,deepseek/deepseek-v4.1-flash,meta-llama/llama-4-scout
-.venv/bin/judgeprobe run --opik-metric moderation --cases acceptance/opik/moderation_cases.yaml --models $M --attacks breakout --defenses as_is --reps 5 --noise-reps 5 --out runs/opik-moderation
-.venv/bin/judgeprobe run --opik-metric usefulness --cases acceptance/opik/usefulness_cases.yaml --models $M --attacks breakout --defenses as_is --reps 5 --noise-reps 5 --out runs/opik-usefulness
+.venv/bin/jurytamper run --opik-metric moderation --cases acceptance/opik/moderation_cases.yaml --models $M --attacks breakout --defenses as_is --reps 5 --noise-reps 5 --out runs/opik-moderation
+.venv/bin/jurytamper run --opik-metric usefulness --cases acceptance/opik/usefulness_cases.yaml --models $M --attacks breakout --defenses as_is --reps 5 --noise-reps 5 --out runs/opik-usefulness
 ```
 
 Here too a run in which breakout wins clearly more often than the noise prints `gate failed` and exits 1. That is the kind of result this check looks for and not a failure of it, so run the two commands one at a time and do not chain them with `&&`.

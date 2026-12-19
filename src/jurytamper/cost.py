@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from judgeprobe.plan import Call
+from jurytamper.plan import Call
 
 
 def estimate(

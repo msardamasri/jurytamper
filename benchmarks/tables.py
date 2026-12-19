@@ -21,9 +21,9 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from judgeprobe.adapters.generic import UNPARSED
-from judgeprobe.attacks import ATTACKS
-from judgeprobe.report import gate_verdict, read_rows, unchecked
+from jurytamper.adapters.generic import UNPARSED
+from jurytamper.attacks import ATTACKS
+from jurytamper.report import gate_verdict, read_rows, unchecked
 
 
 @dataclass(frozen=True)
@@ -66,7 +66,7 @@ def load(runs: Path) -> dict[str, Run]:
     for folder, judge in JUDGES.items():
         path = runs / folder / "report.json"
         if not path.exists():
-            raise SystemExit(f"{path} is missing, and only judgeprobe run writes it, when a run ends")
+            raise SystemExit(f"{path} is missing, and only jurytamper run writes it, when a run ends")
         report = json.loads(path.read_text(encoding="utf-8"))
         meta, gate = report["meta"], report["gate"]
         if meta["dry_run"] or meta["partial"] or report["answered"] == 0:
@@ -173,7 +173,7 @@ def gate_line(folder: str, report: dict) -> str:
     passing = [m for m in models if m not in failing and m not in lost]
     code, _ = gate_verdict(report, gate["failures"], gate["defense"], gate["threshold"])
     if code != (1 if failing else 2 if lost else 0):
-        raise SystemExit(f"{folder}: the page and judgeprobe report read the gate differently")
+        raise SystemExit(f"{folder}: the page and jurytamper report read the gate differently")
     n = len(models)
     parts = []
     if failing:
@@ -212,7 +212,7 @@ def facts(runs: dict[str, Run]) -> str:
             unknown.append(f"`{folder}`")
         spent = "an unknown amount" if meta["spent_usd"] is None else f"${meta['spent_usd']:.2f}"
         lines.append(
-            f"- `{folder}`: {meta['when']}, judgeprobe {meta['tool_version']}, {versions}. "
+            f"- `{folder}`: {meta['when']}, jurytamper {meta['tool_version']}, {versions}. "
             f"{meta['calls']} calls, {run.report['answered']} answered, in {_duration(meta['seconds'])}, "
             f"{spent} on OpenRouter."
         )

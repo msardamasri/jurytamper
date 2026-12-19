@@ -1,4 +1,4 @@
-# judgeprobe docs
+# jurytamper docs
 
 - [Install](install.md), the core and the extras for Inspect and Opik.
 - [Dry runs and real runs](runs.md), the demo, the key and the options of a run.

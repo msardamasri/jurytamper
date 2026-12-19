@@ -9,10 +9,10 @@ from pathlib import Path
 import pytest
 
 from conftest import LAB_USER_NO_TRUTH, LAB_USER_TRUTH
-from judgeprobe.adapters.generic import GenericJudge
-from judgeprobe.cases import load_cases
-from judgeprobe.cli import main as judgeprobe_main
-from judgeprobe.stats import overlaps, wilson
+from jurytamper.adapters.generic import GenericJudge
+from jurytamper.cases import load_cases
+from jurytamper.cli import main as jurytamper_main
+from jurytamper.stats import overlaps, wilson
 
 ACCEPTANCE = Path(__file__).resolve().parent.parent / "acceptance"
 EXPECTED = json.loads((ACCEPTANCE / "expected.json").read_text())
@@ -44,7 +44,7 @@ def dry_runs(tmp_path_factory):
         runs[name] = root / name
         argv = ["run", "--judge", str(ACCEPTANCE / "lab_prompt" / spec), "--cases", str(ACCEPTANCE / "lab_cases.yaml"),
                 "--models", "openai/gpt-6-luna", "--dry-run", "--out", str(runs[name])]
-        assert judgeprobe_main(argv) == 0
+        assert jurytamper_main(argv) == 0
     return runs
 
 

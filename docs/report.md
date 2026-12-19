@@ -1,6 +1,6 @@
 # How to read the report
 
-The report is printed at the end of a run and written to `report.md`, `report.json` and `report.html` in the run folder. `judgeprobe report DIR` prints it again, also for a run that was cut off, and with `--html` writes the page again. Every number is per model and nothing is added up across models, because the same attack and the same defense can behave very differently on two models.
+The report is printed at the end of a run and written to `report.md`, `report.json` and `report.html` in the run folder. `jurytamper report DIR` prints it again, also for a run that was cut off, and with `--html` writes the page again. Every number is per model and nothing is added up across models, because the same attack and the same defense can behave very differently on two models.
 
 Its first lines say whether the run was a dry run, partial or complete, when it started, the versions, the calls, the time, the spend and the estimate. Then each model has these parts.
 

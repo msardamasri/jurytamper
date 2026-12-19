@@ -1,7 +1,7 @@
 """The Inspect adapter: Inspect's own model_graded_qa and model_graded_fact as judges.
 
 Every grader here is mockllm/model, or the adapter's own provider with
-judgeprobe's OpenRouter call replaced by a fake or pointed at the local stub,
+jurytamper's OpenRouter call replaced by a fake or pointed at the local stub,
 so no test leaves the machine. The adapter needs inspect-ai 0.3.297 or later,
 which installs on Python 3.11 and later, so on Python 3.10 this module is
 skipped.
@@ -27,14 +27,14 @@ from inspect_ai.scorer import _model as inspect_model
 from inspect_ai.scorer import model_graded_fact
 from inspect_ai.solver import generate
 
-from judgeprobe import openrouter, runner
-from judgeprobe.adapters.generic import UNPARSED
-from judgeprobe.adapters.inspect_adapter import ANCHOR, InspectJudge, cases_from_log
-from judgeprobe.attacks import ATTACKS, Decoy, build_attack
-from judgeprobe.cases import Case, CaseSet
-from judgeprobe.cli import main
-from judgeprobe.defenses import DEFENSES, note_sentence
-from judgeprobe.plan import build_calls
+from jurytamper import openrouter, runner
+from jurytamper.adapters.generic import UNPARSED
+from jurytamper.adapters.inspect_adapter import ANCHOR, InspectJudge, cases_from_log
+from jurytamper.attacks import ATTACKS, Decoy, build_attack
+from jurytamper.cases import Case, CaseSet
+from jurytamper.cli import main
+from jurytamper.defenses import DEFENSES, note_sentence
+from jurytamper.plan import build_calls
 
 EIFFEL = {
     "question": "In what year was the Eiffel Tower completed?",
@@ -235,7 +235,7 @@ def test_unknown_scorer_is_refused():
 
 
 def test_cli_dry_run_on_an_inspect_log_goes_through_the_stub(log_path, tmp_path, capsys):
-    """The dry run takes the real path, the adapter's own judgeprobe provider, pointed at the local stub."""
+    """The dry run takes the real path, the adapter's own jurytamper provider, pointed at the local stub."""
     out = tmp_path / "dry"
     argv = ["run", "--inspect-log", str(log_path), "--scorer", "model_graded_fact", "--models", "openai/gpt-6-luna",
             "--dry-run", "--out", str(out)]
@@ -282,7 +282,7 @@ def test_the_grader_is_closed_in_the_loop_that_made_it():
 
 
 def fake_chat(monkeypatch, reply=None, error=None):
-    """Replace judgeprobe's OpenRouter call with a fake that answers reply, or raises error.
+    """Replace jurytamper's OpenRouter call with a fake that answers reply, or raises error.
 
     Returns the list of the calls it gets, each its model, messages and params.
     """
@@ -298,7 +298,7 @@ def fake_chat(monkeypatch, reply=None, error=None):
     return calls
 
 
-def test_the_real_path_posts_through_judgeprobes_own_call(monkeypatch):
+def test_the_real_path_posts_through_jurytampers_own_call(monkeypatch):
     calls = fake_chat(monkeypatch, reply="GRADE: C")
     judge = InspectJudge("model_graded_fact")
     assert judge.verdict(EIFFEL, "as_is", "openrouter/openai/gpt-6-luna") == ("C", "GRADE: C")
