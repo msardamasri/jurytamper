@@ -45,7 +45,7 @@ opik = [
 ]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]  # the license and license-files fields need 1.27 or later
 build-backend = "hatchling.build"
 
 [dependency-groups]

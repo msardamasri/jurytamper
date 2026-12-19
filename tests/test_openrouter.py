@@ -367,6 +367,13 @@ def test_hide_key_hides_the_credentials_of_a_proxy_address_too(monkeypatch):
     assert openrouter.hide_key("x") == "x"  # never raises
 
 
+def test_hide_key_hides_a_percent_encoded_proxy_password_in_both_forms(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", MADE_UP)
+    monkeypatch.setenv("OPENROUTER_API_BASE", "https://team:pr%40xy-pass%21@proxy.example/api/v1")
+    shown = openrouter.hide_key("as written pr%40xy-pass%21, and as a library decodes it pr@xy-pass!")
+    assert "xy-pass" not in shown and shown.count("<credentials>") == 2
+
+
 def test_read_key_writes_the_variable_only_when_it_changes(monkeypatch):
     writes = []
 

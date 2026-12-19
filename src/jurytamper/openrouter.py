@@ -62,8 +62,11 @@ def hide_key(text: str) -> str:
     userinfo = parts.netloc.rpartition("@")[0]
     if userinfo:
         text = text.replace(f"{userinfo}@", "<credentials>@")
-    if parts.password and len(parts.password) >= 6:  # the password alone, as some errors quote it
-        text = text.replace(parts.password, "<credentials>")
+    # The password alone, as some errors quote it, as written and as a library decodes it. A short
+    # one is left, since hiding it everywhere would hide parts of ordinary words.
+    for secret in {parts.password or "", urllib.parse.unquote(parts.password or "")}:
+        if len(secret) >= 6:
+            text = text.replace(secret, "<credentials>")
     return text
 
 

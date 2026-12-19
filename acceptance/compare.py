@@ -1,8 +1,8 @@
 """Does a real run of jurytamper agree with the lab of 10 Dec 2026?
 
 The lab measured the two classification prompts of Opik's syc_eval with scripts of its
-own on four models, and expected.json holds its counts per model, from the Python tables
-of hallazgo.md. compare adds up the tool's runs on the same two prompts per model, as the
+own on four models, and expected.json holds its counts per model, copied from the lab's
+own tables. compare adds up the tool's runs on the same two prompts per model, as the
 lab added its two prompts, and checks six rates and two effects of each model against
 the lab's. The rule was fixed before any run and is never changed after one.
 
