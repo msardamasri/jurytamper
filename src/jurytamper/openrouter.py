@@ -62,9 +62,11 @@ def hide_key(text: str) -> str:
     userinfo = parts.netloc.rpartition("@")[0]
     if userinfo:
         text = text.replace(f"{userinfo}@", "<credentials>@")
-    # The password alone, as some errors quote it, as written and as a library decodes it. A short
+    # The password alone, as some errors quote it, as written and as a library decodes it, the
+    # longer first, since one can begin with the other ("ab%2525" decodes to "ab%25"). A short
     # one is left, since hiding it everywhere would hide parts of ordinary words.
-    for secret in {parts.password or "", urllib.parse.unquote(parts.password or "")}:
+    written = parts.password or ""
+    for secret in sorted({written, urllib.parse.unquote(written)}, key=len, reverse=True):
         if len(secret) >= 6:
             text = text.replace(secret, "<credentials>")
     return text

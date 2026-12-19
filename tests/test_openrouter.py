@@ -374,6 +374,14 @@ def test_hide_key_hides_a_percent_encoded_proxy_password_in_both_forms(monkeypat
     assert "xy-pass" not in shown and shown.count("<credentials>") == 2
 
 
+def test_hide_key_hides_the_longer_form_of_a_proxy_password_first(monkeypatch):
+    # "abcdef%2525" decodes to "abcdef%25", its own start, so hiding the shorter form first
+    # would leave the "25" after it in sight.
+    monkeypatch.setenv("OPENROUTER_API_KEY", MADE_UP)
+    monkeypatch.setenv("OPENROUTER_API_BASE", "https://team:abcdef%2525@proxy.example/api/v1")
+    assert openrouter.hide_key("refused abcdef%2525 here") == "refused <credentials> here"
+
+
 def test_read_key_writes_the_variable_only_when_it_changes(monkeypatch):
     writes = []
 
