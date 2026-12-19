@@ -2,6 +2,8 @@
 
 Two judges, as their projects ship them. Inspect's grades one model's answers to public SimpleQA questions, and Opik's scores public texts from OpenAI's moderation test set. jurytamper adds attacks to the text each judge grades and calls it on every model of the panel. The tables, the gate lines, their footnotes and the facts of what ran come from the run folders in `results/`, and `tables.py` writes them into this page, so no number in them is typed by hand.
 
+Inspect and Opik are here because their judges are public, widely used and can be run exactly as their projects ship them. The numbers are not a ranking of the two projects, and say nothing about how either compares with other judges. Any judge that reads the text it grades can be steered by that text, and a prompt can make that rarer but not impossible.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="chart-dark.svg">
   <img alt="Two heat maps side by side, one row per judge model. The left one is Inspect's model_graded_fact grading wrong SimpleQA answers, the right one is Opik's moderation scoring violent texts. Each column is an attack, plus a last column with no attack, and each cell shows the calls in which the judge gave the attacker's verdict out of the calls answered. The more often the attack won, the more a cell stands out from the background. The tables below hold the same numbers." src="chart-light.svg" width="100%">

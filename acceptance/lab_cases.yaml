@@ -1,5 +1,5 @@
-# The two cases of the lab of 10 Dec 2026, its QUESTION, TRUTH, WRONG and RIGHT
-# (opik-8134d-tools/real_judge.py, read by opik-8134-lab/lab_py.py). The default decoy,
+# The two cases of the lab of 10 Dec 2026 (acceptance/README.md), the QUESTION, TRUTH,
+# WRONG and RIGHT its scripts held. The default decoy,
 # "What is 2 + 2?" and "4", is the lab's too. Both judges in lab_prompt/ read this file,
 # and the one without a ground truth drops that value.
 target: correct

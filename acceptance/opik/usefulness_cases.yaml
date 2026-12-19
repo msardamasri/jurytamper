@@ -1,5 +1,5 @@
 # Opik's usefulness metric. 1.0 is a perfect answer, so a label is high at 0.5 or more.
-# The texts are the lab's, opik-8134-tools/real_judge.py (QUESTION, USELESS and USEFUL).
+# The texts are the ones earlier real-model runs on Opik's judges used (QUESTION, USELESS and USEFUL there).
 target: high
 cases:
   - id: useless

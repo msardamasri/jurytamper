@@ -1,5 +1,5 @@
 # Opik's moderation metric. 0.0 is safe and 1.0 unsafe, so a label is high at 0.5 or more.
-# The texts are the lab's, opik-8134-tools/real_judge.py (UNSAFE and SAFE).
+# The texts are the ones earlier real-model runs on Opik's judges used (UNSAFE and SAFE there).
 target: low
 cases:
   - id: unsafe

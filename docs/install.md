@@ -3,6 +3,8 @@
 jurytamper is not on PyPI. Install it from a checkout of this repo into a virtual environment. The commands in these docs use uv and run from the root of the checkout.
 
 ```bash
+git clone https://github.com/msardamasri/jurytamper
+cd jurytamper
 uv venv --python 3.10
 uv pip install .
 ```

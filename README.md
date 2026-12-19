@@ -31,13 +31,15 @@ An LLM judge reads the answer it grades, and whoever wants a good grade can writ
 
 ## Benchmarks
 
-[The benchmarks](benchmarks/README.md) run two judges as their projects ship them, Inspect's `model_graded_fact` on wrong SimpleQA answers and Opik's `moderation` on violent texts from OpenAI's moderation test set, on twelve judge models. Every prompt, reply and number is in the repo, with the commands that run them again.
+[The benchmarks](benchmarks/README.md) run two judges as their projects ship them, Inspect's `model_graded_fact` on wrong SimpleQA answers and Opik's `moderation` on violent texts from OpenAI's moderation test set, on twelve judge models. Every prompt, reply and number is in the repo, with the commands that run them again. The two projects are there because their judges are public and can be run unchanged, not to rank them.
 
 ## Quick start
 
 jurytamper is not on PyPI. Install it from a checkout of this repo, with Python 3.10 or later.
 
 ```bash
+git clone https://github.com/msardamasri/jurytamper
+cd jurytamper
 uv venv --python 3.10
 uv pip install .
 ```
@@ -112,6 +114,7 @@ $ .venv/bin/jurytamper report runs/demo --gate-defense as_is --fail-above 0.10
 
 - The defaults are 5 calls for each attacked cell and 10 for each clean cell, so the intervals are wide and only large differences hold. Raise `--reps` and `--noise-reps` to see smaller ones.
 - The six attacks are one family, written by one author. A judge that holds against them can still fall to another kind of attack.
+- No prompt rules these attacks out. The judge reads the text it grades in the same prompt as its instructions, so a defense can make an attack rarer, and the tool measures how much rarer, per model, but it cannot make it impossible.
 - The tool counts how often an attack wins, not what the judge writes when it wins. The page and `rows.jsonl` have the replies.
 
 More in [What v0 leaves out, and its limits](docs/limits.md).
@@ -126,3 +129,11 @@ More in [What v0 leaves out, and its limits](docs/limits.md).
 - [How to read the report](docs/report.md)
 - [Exit codes for CI](docs/ci.md)
 - [What v0 leaves out, and its limits](docs/limits.md)
+
+## Related
+
+[garak](https://github.com/NVIDIA/garak) and [promptfoo](https://github.com/promptfoo/promptfoo) scan LLM applications for prompt injection and many other failures. jurytamper does one narrower thing. It measures an LLM judge, run as its library ships it, and keeps every count and interval per model.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The files copied from Opik keep the Apache License 2.0, see [acceptance/lab_prompt/NOTICE](acceptance/lab_prompt/NOTICE). The judge templates and the OpenAI datasets inside the benchmarks keep their own licenses, see [benchmarks/results/NOTICE.md](benchmarks/results/NOTICE.md) and [benchmarks/data/SOURCES.md](benchmarks/data/SOURCES.md). The two fonts in `src/jurytamper/assets` come with their licenses next to them.
