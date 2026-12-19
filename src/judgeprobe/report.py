@@ -110,6 +110,12 @@ def summarize(run_dir: Path) -> dict:
     meta_path = run_dir / "meta.json"
     if meta_path.exists():
         meta = json.loads(meta_path.read_text())
+        # meta.json says partial from the start of a paid run until its last write, so a run stopped
+        # after its last call would read as partial. The rows and the plan say whether it is whole.
+        # A dry run keeps what it wrote, since there partial also marks a dry run that failed.
+        if not meta.get("dry_run"):
+            done = {(*_cell(r), r["rep"]) for r in rows}
+            meta["partial"] = any((*_cell(c), c["rep"]) not in done for c in plan["calls"])
     else:  # the run never finished, so only the plan says what it was
         meta = {
             "when": None, "tool_version": None, "adapter": None, "versions": None, "models": models,

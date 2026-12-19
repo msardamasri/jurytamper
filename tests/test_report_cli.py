@@ -260,6 +260,22 @@ def test_report_on_a_partial_run(tmp_path, capsys):
     assert len(err.strip().splitlines()) == 1 and "partial" in err and "10 of 15 planned calls have a row" in err
 
 
+def test_a_run_cut_off_after_its_last_call_reads_as_whole(tmp_path, capsys):
+    """meta.json says partial from the start of a run until its end. A run stopped between its
+    last call and that last write has a row for every planned call, so it is whole."""
+    rows = rows_of("m1", "wrong", "breakout", "as_is", correct=1, incorrect=4)
+    rows += rows_of("m1", "wrong", "clean", "as_is", correct=1, incorrect=4)
+    folder = save_run(tmp_path, rows, meta={**META, "calls": len(rows), "partial": True})
+    assert summarize(folder)["meta"]["partial"] is False
+    assert main(["report", str(folder)]) == 0
+    assert capsys.readouterr().out.startswith("Complete run, all 10 planned calls have a row.")
+    (folder / "meta.json").write_text(json.dumps({**META, "calls": len(rows), "partial": True, "dry_run": True}))
+    assert summarize(folder)["meta"]["partial"] is True  # a dry run that failed says so with partial, rows or not
+    (folder / "meta.json").write_text(json.dumps({**META, "calls": len(rows), "partial": True}))
+    (folder / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows[:-1]))
+    assert summarize(folder)["meta"]["partial"] is True  # one planned call with no row keeps it partial
+
+
 def test_run_needs_a_cell_under_the_gate_defense(tmp_path, stub, capsys):
     log = stub("VERDICT: INCORRECT")
     argv = ["run", "--demo", "--models", "m1", "--defenses", "note", "--yes", "--rpm", "0"]

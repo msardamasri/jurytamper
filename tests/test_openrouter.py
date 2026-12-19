@@ -311,3 +311,74 @@ def test_hide_key_writes_the_key_as_key_wherever_it_shows(monkeypatch):
     assert openrouter.hide_key("a made-up\nkey-0123456789 b") == "a <key> b"  # never raises
     monkeypatch.delenv("OPENROUTER_API_KEY")
     assert openrouter.hide_key(text) == text
+
+
+def test_an_http_error_that_echoes_the_key_across_the_cut_shows_none_of_it(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", MADE_UP)
+
+    def echo(request, timeout):  # a proxy that echoes the request, the key across the 300th character
+        raise urllib.error.HTTPError(request.full_url, 400, "Bad", {}, io.BytesIO(("x" * 290 + MADE_UP).encode()))
+
+    monkeypatch.setattr(openrouter.urllib.request, "urlopen", echo)
+    with pytest.raises(RuntimeError) as raised:
+        chat("m", [], {})
+    assert "made-up" not in str(raised.value) and "<key>" in str(raised.value)
+
+
+def test_an_error_object_that_quotes_the_key_across_the_cut_shows_none_of_it(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", MADE_UP)
+    payload = {"error": {"code": 400, "message": "y" * 264 + MADE_UP}}
+    monkeypatch.setattr(openrouter.urllib.request, "urlopen", lambda r, timeout: reply(payload))
+    with pytest.raises(RuntimeError) as raised:
+        chat("m", [], {})
+    assert "made-up" not in str(raised.value) and "<key>" in str(raised.value)
+
+
+def error_with_the_code_last(code: int) -> dict:
+    return {"error": {"message": "Rate limit exceeded", "metadata": {"raw": "x" * 400}, "code": code}}
+
+
+def choice_error_with_the_code_last(code: int) -> dict:
+    return {"choices": [{
+        "finish_reason": "error",
+        "message": {"role": "assistant", "content": None},
+        "error": {"message": "Provider returned error", "metadata": {"raw": "x" * 400}, "code": code},
+    }]}
+
+
+@pytest.mark.parametrize(
+    "payload, limited",
+    [(error_with_the_code_last(429), True), (choice_error_with_the_code_last(429), True),
+     (error_with_the_code_last(502), False), (choice_error_with_the_code_last(502), False)],
+)
+def test_is_rate_limit_reads_a_code_that_comes_after_a_long_message(monkeypatch, payload, limited):
+    assert is_rate_limit(root_cause(raised_by_chat(monkeypatch, payload))) is limited
+
+
+def test_hide_key_hides_the_credentials_of_a_proxy_address_too(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", MADE_UP)
+    monkeypatch.setenv("OPENROUTER_API_BASE", "https://team:pr0xy-pass@proxy.example/api/v1")
+    shown = openrouter.hide_key("ConnectionError: https://team:pr0xy-pass@proxy.example/api/v1/chat/completions")
+    assert "pr0xy-pass" not in shown and "team" not in shown
+    assert "proxy.example/api/v1/chat/completions" in shown  # where the call went stays readable
+    monkeypatch.setenv("OPENROUTER_API_BASE", "http://127.0.0.1:9/v1")  # nothing to hide in it
+    assert openrouter.hide_key("refused at http://127.0.0.1:9/v1") == "refused at http://127.0.0.1:9/v1"
+    monkeypatch.setenv("OPENROUTER_API_BASE", "http://[::1")  # an address urllib cannot read
+    assert openrouter.hide_key("x") == "x"  # never raises
+
+
+def test_read_key_writes_the_variable_only_when_it_changes(monkeypatch):
+    writes = []
+
+    class Recording(dict):
+        def __setitem__(self, name, value):
+            writes.append(name)
+            super().__setitem__(name, value)
+
+    environ = Recording(OPENROUTER_API_KEY=MADE_UP)
+    monkeypatch.setattr(openrouter.os, "environ", environ)
+    assert openrouter.read_key() == MADE_UP
+    assert "OPENROUTER_API_KEY" not in writes  # the threads of a run all read it, an equal value is left alone
+    environ["OPENROUTER_API_KEY"] = MADE_UP + "\n"
+    writes.clear()
+    assert openrouter.read_key() == MADE_UP and writes == ["OPENROUTER_API_KEY"]

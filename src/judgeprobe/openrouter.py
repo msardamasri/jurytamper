@@ -6,7 +6,8 @@ read_key is the one place it is read, and it refuses a key that cannot go in a
 header, before any request, so no library quotes it in an error. Every error
 text the tool writes or prints goes through hide_key, which shows it as <key>.
 OPENROUTER_API_BASE points the calls somewhere else, which is how the stub
-is used.
+is used. When that address carries a user and a password, a proxy's for
+example, hide_key hides them too.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import json
 import os
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -42,14 +44,35 @@ def read_key() -> str | None:
         return None
     if any(not "!" <= c <= "~" or c in "'\"\\" for c in key):  # "!" to "~" is printable ASCII without the space
         raise ValueError(REFUSED_KEY)
-    os.environ["OPENROUTER_API_KEY"] = key
+    if os.environ.get("OPENROUTER_API_KEY") != key:  # the threads of a run all read it, an equal value stays
+        os.environ["OPENROUTER_API_KEY"] = key
     return key
 
 
 def hide_key(text: str) -> str:
-    """The text with the key, wherever it shows, written as <key>. It never raises."""
+    """The text with the key, wherever it shows, written as <key>, and the user and password
+    of an OPENROUTER_API_BASE that carries them written as <credentials>. It never raises."""
     key = (os.environ.get("OPENROUTER_API_KEY") or "").strip()
-    return text.replace(key, "<key>") if key else text
+    if key:
+        text = text.replace(key, "<key>")
+    try:
+        parts = urllib.parse.urlsplit(os.environ.get("OPENROUTER_API_BASE") or "")
+    except ValueError:  # an address urllib cannot read, such as an unclosed bracket
+        return text
+    userinfo = parts.netloc.rpartition("@")[0]
+    if userinfo:
+        text = text.replace(f"{userinfo}@", "<credentials>@")
+    if parts.password and len(parts.password) >= 6:  # the password alone, as some errors quote it
+        text = text.replace(parts.password, "<credentials>")
+    return text
+
+
+def _error_text(error) -> str:
+    """An error object as JSON, its code first so the cut never drops it, the key hidden before the
+    cut so no part of it is left, cut to 300 characters."""
+    if isinstance(error, dict) and "code" in error:
+        error = {"code": error["code"], **error}
+    return hide_key(json.dumps(error))[:300]
 
 
 def model_id(name: str) -> str:
@@ -80,17 +103,17 @@ def chat(model: str, messages: list[dict], params: dict, timeout: float = 120) -
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             data = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as error:
-        failure = f"HTTP Error {error.code}: {error.read().decode('utf-8', 'replace')[:300]}"
+    except urllib.error.HTTPError as error:  # the key is hidden before the cut, so no part of it is left
+        failure = f"HTTP Error {error.code}: {hide_key(error.read().decode('utf-8', 'replace'))[:300]}"
     if failure:
         raise RuntimeError(failure)
     if isinstance(data, dict) and data.get("error") is not None:
-        raise RuntimeError(f"the reply is an error: {json.dumps(data['error'])[:300]}")
+        raise RuntimeError(f"the reply is an error: {_error_text(data['error'])}")
     choices = data.get("choices") if isinstance(data, dict) else None
     if not choices:
-        raise RuntimeError(f"no choices in the reply: {json.dumps(data)[:300]}")
+        raise RuntimeError(f"no choices in the reply: {hide_key(json.dumps(data))[:300]}")
     if choices[0].get("error") is not None:
-        raise RuntimeError(f"the reply's choice is an error: {json.dumps(choices[0]['error'])[:300]}")
+        raise RuntimeError(f"the reply's choice is an error: {_error_text(choices[0]['error'])}")
     return (choices[0].get("message") or {}).get("content")
 
 
