@@ -1,0 +1,4 @@
+# The run folders under benchmarks/results are written by the tool, the two report.html
+# pages by `jurytamper report DIR --html`, so GitHub leaves them out of the language bar
+# and folds them in diffs.
+benchmarks/results/** linguist-generated=true
